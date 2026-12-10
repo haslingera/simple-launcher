@@ -186,6 +186,8 @@ private val ShadeArmDistance = 96.dp
 
 /** The bar's spring when opening and closing: a little overshoot past its spot, settling
  *  softly (damping for ~4% overshoot; ~600 ms in all, as in the mock-up). */
+/** The dip below home at the end of closing: soft, so it reads as an overshoot. */
+private val DipSpring = spring<Float>(dampingRatio = 0.6f, stiffness = 180f)
 private val BarSpring = spring<Float>(dampingRatio = 0.72f, stiffness = 516f)
 
 /** Coming out of the search, the cards fade in over this last share of the keyboard's way down (from halfway). */
@@ -331,6 +333,8 @@ fun LauncherScreen(
     val barSpring = remember { Animatable(0f) }
     var closeKick by remember { mutableIntStateOf(0) }
     var closeBounce by remember { mutableStateOf(false) }
+    // Closing: the bar stays on the keyboard until the spring takes over at the bottom.
+    var barHandedOff by remember { mutableStateOf(true) }
     var keyboardHeight by remember { mutableFloatStateOf(0f) }
     if (restingKeyboard > 0f) keyboardHeight = restingKeyboard
     else if (imeTargetBottom > 0) keyboardHeight = imeTargetBottom.toFloat()
@@ -343,7 +347,7 @@ fun LauncherScreen(
     fun open(durationMs: Int) {
         // Reopened right after closing: the field may still hold its focus, so focusing it
         // again would not bring the keyboard back. Ask for it directly.
-        if (fieldFocused) keyboard?.show()
+        if (fieldFocused && liveImeTop <= 0f) keyboard?.show()
         // The bar springs up to its spot on the keyboard (once the keyboard's height is known).
         if (restingKeyboard > 0f) scope.launch { barSpring.animateTo(maxOf(navBarHeight, restingKeyboard) - navBarHeight, BarSpring) }
         searchOpen = true
@@ -360,6 +364,7 @@ fun LauncherScreen(
         // The bar rides down on the keyboard and springs past home at the end (see the closing
         // effect below); without a bounce it simply goes home.
         closeBounce = bounce
+        barHandedOff = false
         closeKick++
         closingWithKeyboard = animate
         launching = false
@@ -464,16 +469,17 @@ fun LauncherScreen(
         val resting = restingKeyboard
         if (!closeBounce || resting <= 0f) {
             barSpring.snapTo(0f)
+            barHandedOff = true
             return@LaunchedEffect
         }
         val full = maxOf(navBarHeight, resting) - navBarHeight
         fun raise() = maxOf(navBarHeight, minOf(liveImeNow, resting)) - navBarHeight
+        // Ride the keyboard all the way down, measuring its speed.
         var last = raise()
         var lastT = withFrameNanos { it }
         val start = lastT
         var vel = 0f
-        barSpring.snapTo(last)
-        while (last > full * 0.15f && lastT - start < 700_000_000L) {
+        while (last > 0f && lastT - start < 800_000_000L) {
             val t = withFrameNanos { it }
             if (searchOpen) return@LaunchedEffect
             val r = raise()
@@ -481,11 +487,13 @@ fun LauncherScreen(
             if (dt > 0f) vel = (r - last) / dt
             last = r
             lastT = t
-            barSpring.snapTo(r)
         }
         if (searchOpen) return@LaunchedEffect
-        // Keep the dip close to the mock-up's (about 4%), however fast the keyboard was.
-        barSpring.animateTo(0f, BarSpring, initialVelocity = vel.coerceIn(-2f * full, -1.2f * full))
+        // Then carry on past home and settle back. The dip is kept close to the mock-up's
+        // (about 5% of the keyboard's height), however fast the keyboard was at the end.
+        barSpring.snapTo(0f)
+        barHandedOff = true
+        barSpring.animateTo(0f, DipSpring, initialVelocity = vel.coerceIn(-1.6f * full, -1.15f * full))
     }
 
     // The cards: they fade away when the search opens. Coming out of the search they ride down
@@ -678,6 +686,8 @@ fun LauncherScreen(
             val s = barSpring.value
             return when {
                 restingKeyboard <= 0f || (searchOpen && keyboardLeaving) -> kbRaise
+                // Closing, before the spring takes over: on the keyboard.
+                !searchOpen && !barHandedOff -> kbRaise
                 kbRaise <= 0f -> s
                 else -> maxOf(s, kbRaise)
             }
