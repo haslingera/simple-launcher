@@ -171,7 +171,7 @@ private val RowHeight = 60.dp
 /** Results that don't fit fold into a stack of their icons above the rows ("7 more"). */
 private val StackHeight = 60.dp
 private val ListHeight = StackHeight + RowHeight * 4
-private const val STACK_ICONS = 3
+private const val STACK_ICONS = 2
 /** The vertical pile: the front icon's size, how much smaller each one behind it is, and how
  *  far each peeks out above the one in front. */
 private val PileFront = 34.dp
@@ -186,8 +186,8 @@ private fun pileSize(d: Float): Dp = PileFront * PILE_SHRINK.pow(d)
 
 /** Centre (from the stack's top) of a folded icon at depth [d]: the pile is centred in the stack. */
 private fun pileCentre(d: Float): Dp {
-    val pileTop = (StackHeight - (PileFront + PilePeek * 2)) / 2
-    return pileTop + PilePeek * 2 - PilePeek * d + pileSize(d) / 2
+    val pileTop = (StackHeight - (PileFront + PilePeek * (STACK_ICONS - 1))) / 2
+    return pileTop + PilePeek * (STACK_ICONS - 1) - PilePeek * d + pileSize(d) / 2
 }
 
 /** Search bar (56dp) plus its 8dp gap above and 16dp gap below. */
