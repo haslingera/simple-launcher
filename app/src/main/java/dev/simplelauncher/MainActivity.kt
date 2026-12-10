@@ -38,6 +38,10 @@ class MainActivity : ComponentActivity() {
     /** Bumped whenever the home screen comes back into view, for the cards' pop-in. */
     private val returnSignal = mutableIntStateOf(0)
 
+    /** Bumped when home is pressed (or swiped) while the launcher is already on screen. */
+    private val homeSignal = mutableIntStateOf(0)
+    private var started = false
+
     private var lastProgress = 0f
 
     /** Whether the current wallpaper is light, so text on it must be dark. */
@@ -65,6 +69,7 @@ class MainActivity : ComponentActivity() {
                     vm = vm,
                     resetSignal = resetSignal.intValue,
                     returnSignal = returnSignal.intValue,
+                    homeSignal = homeSignal.intValue,
                     wallpaperColors = wallpaperTextColors(wallpaperIsLight.value),
                     onBackdropProgress = ::onSearchProgress,
                     onRequestLocation = ::requestLocation,
@@ -170,19 +175,23 @@ class MainActivity : ComponentActivity() {
 
     override fun onStart() {
         super.onStart()
+        started = true
         returnSignal.intValue++
     }
 
     override fun onStop() {
         super.onStop()
+        started = false
         // Coming back to the launcher always shows the calm home screen, never the search.
         resetSignal.intValue++
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        // Home button pressed while already on the launcher.
-        resetSignal.intValue++
+        // Home pressed or swiped while already on the launcher: close the search with the
+        // same animation as back, instead of snapping everything at once (which overlapped
+        // with the keyboard and the system's own gesture animation). Not on screen: reset.
+        if (started) homeSignal.intValue++ else resetSignal.intValue++
     }
 
     /** The search's opaque background fades in with [progress] (0 = home, 1 = open). */

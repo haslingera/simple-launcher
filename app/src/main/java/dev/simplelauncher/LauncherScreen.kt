@@ -231,6 +231,8 @@ fun LauncherScreen(
     resetSignal: Int,
     /** Bumped whenever the home screen comes back into view (unlock, back from an app or recents). */
     returnSignal: Int,
+    /** Bumped when home is pressed while the launcher is already on screen. */
+    homeSignal: Int = 0,
     wallpaperColors: WallpaperTextColors,
     onBackdropProgress: (Float) -> Unit,
     onRequestLocation: () -> Unit,
@@ -369,6 +371,18 @@ fun LauncherScreen(
             pullAnim.snapTo(0f)
             armed = false
             forecastOpen = false
+        }
+    }
+
+    // Home while already here: close the search the way back does, animated with the keyboard.
+    LaunchedEffect(homeSignal) {
+        if (homeSignal == 0) return@LaunchedEffect
+        forecastOpen = false
+        settingsOpen = false
+        if (searchOpen) close()
+        if (dragging || pullAnim.value != 0f) {
+            dragging = false
+            release(CLOSE_MS)
         }
     }
 
