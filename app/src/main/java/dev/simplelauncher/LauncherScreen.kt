@@ -133,9 +133,6 @@ private val Bounce = CubicBezierEasing(0.34f, 1.18f, 0.64f, 1f)
 /** Default close length (back, tap outside); a swipe down uses the finger's speed instead. */
 private const val CLOSE_MS = 220
 
-/** With a single match left, it opens after this pause (so you can see what is opening). */
-private const val AUTO_LAUNCH_DELAY_MS = 250L
-
 /** Rubber band: how far the home screen can be pulled at most, and how quickly it stiffens. */
 private val BandMax = 40.dp
 private val BandStiffness = 140.dp
@@ -197,7 +194,21 @@ fun LauncherScreen(
     // 0 = home, 1 = search open. Driven by animations only; while dragging, only the rubber band moves.
     val progress = remember { Animatable(0f) }
     // How far the finger has pulled up (px). Shown through the rubber band, never 1:1.
-    val pull = remember { Animatable(0f) }
+    // While the finger is down it is plain state (set synchronously, so no update can land after
+    // the release and cancel the spring-back); after release, an animation takes it back to 0.
+    var dragging by remember { mutableStateOf(false) }
+    var dragPull by remember { mutableFloatStateOf(0f) }
+    val pullAnim = remember { Animatable(0f) }
+    fun pullValue() = if (dragging) dragPull else pullAnim.value
+    fun release(durationMs: Int) {
+        val from = dragPull
+        dragging = false
+        dragPull = 0f
+        scope.launch {
+            pullAnim.snapTo(from)
+            pullAnim.animateTo(0f, tween(durationMs, easing = Bounce))
+        }
+    }
     var armed by remember { mutableStateOf(false) }
     var searchOpen by remember { mutableStateOf(false) }
     var launching by remember { mutableStateOf(false) }
@@ -241,7 +252,7 @@ fun LauncherScreen(
     fun open(durationMs: Int) {
         searchOpen = true
         scope.launch { progress.animateTo(1f, tween(durationMs, easing = Bounce)) }
-        scope.launch { pull.animateTo(0f, tween(durationMs, easing = Bounce)) }
+        release(durationMs)
     }
 
     fun close(durationMs: Int = CLOSE_MS, animate: Boolean = true) {
@@ -278,7 +289,9 @@ fun LauncherScreen(
     LaunchedEffect(resetSignal) {
         if (resetSignal > 0) {
             close(animate = false)
-            pull.snapTo(0f)
+            dragging = false
+            dragPull = 0f
+            pullAnim.snapTo(0f)
             armed = false
             forecastOpen = false
         }
@@ -296,12 +309,10 @@ fun LauncherScreen(
         }
     }
 
-    // Only one app left: open it.
-    LaunchedEffect(results, searchOpen) {
-        val only = results.singleOrNull() ?: return@LaunchedEffect
-        if (!searchOpen || query.isBlank()) return@LaunchedEffect
-        delay(AUTO_LAUNCH_DELAY_MS)
-        launchApp(only)
+    // The keyboard came up for the bar while the search is closed (e.g. a tap on a bar that
+    // kept its focus): open, so the screen never shows a keyboard over the home screen.
+    LaunchedEffect(imeTargetBottom > 0) {
+        if (imeTargetBottom > 0 && !searchOpen) open(CLOSE_MS)
     }
 
     // Back without a keyboard on screen (with one, the keyboard hides first; see above).
@@ -375,13 +386,13 @@ fun LauncherScreen(
                             open(durationFor(v, openBottom / density.density))
                         } else {
                             val ms = durationFor(v, 60f) + 140
-                            scope.launch { pull.animateTo(0f, tween(ms, easing = Bounce)) }
+                            release(ms)
                         }
                         armed = false
                     },
                     onDragCancel = {
                         armed = false
-                        scope.launch { pull.animateTo(0f, tween(300, easing = Bounce)) }
+                        release(300)
                     },
                 ) { change, dy ->
                     if (ignored) return@detectVerticalDragGestures
@@ -395,7 +406,8 @@ fun LauncherScreen(
                             onExpandNotifications()
                         }
                     } else {
-                        scope.launch { pull.snapTo(total) }
+                        dragging = true
+                        dragPull = total
                         setArmed(total > armAt)
                     }
                 }
@@ -432,7 +444,8 @@ fun LauncherScreen(
 
         // Always there: the search bar sits at the bottom of the home screen and rides up with
         // the keyboard. Tapping it, or swiping up, opens the search.
-        val imeShowing = WindowInsets.ime.getBottom(density) > 0
+        val liveIme = WindowInsets.ime.getBottom(density).toFloat()
+        val imeShowing = liveIme > 0f
         val p = progress.value.coerceIn(0f, 1f)
         // 4.5 rows when today's screen time shows above them; without it, the results may use
         // all the space up to the status bar.
@@ -448,8 +461,17 @@ fun LauncherScreen(
             barInset = homeInset + (OpenInset - homeInset) * p,
             onFieldFocused = { if (!searchOpen) open(CLOSE_MS) },
             sheetModifier = Modifier.graphicsLayer {
+                // Up with the keyboard: while our animation runs, the bar follows it (with the
+                // keyboard height remembered), not the keyboard's live position, which some phones
+                // report out of step and which made the bar jump. Once settled, it follows the
+                // keyboard itself (so a taller suggestion strip still lines up).
+                val lift = when {
+                    progress.isRunning && keyboardHeight > 0f -> progress.value.coerceIn(0f, 1f) * keyboardHeight
+                    searchOpen -> liveIme
+                    else -> 0f
+                }
                 // The rubber band holds the bar back while pulling up.
-                translationY = -band(pull.value)
+                translationY = -band(pullValue()) - (maxOf(navBarHeight, lift) - navBarHeight)
             },
             query = query,
             results = results,
@@ -481,7 +503,7 @@ fun LauncherScreen(
                 .padding(start = homeInset, end = homeInset, bottom = BarBlock)
                 .graphicsLayer {
                     val p = progress.value.coerceIn(0f, 1f)
-                    translationY = -band(pull.value) * CARDS_LEAD - p * 24.dp.toPx()
+                    translationY = -band(pullValue()) * CARDS_LEAD - p * 24.dp.toPx()
                     alpha = (1f - p * 1.6f).coerceIn(0f, 1f)
                     val scale = 1f - p * 0.04f
                     scaleX = scale
@@ -569,7 +591,8 @@ private fun BentoCard(value: String, label: String, icon: Int, enabled: Boolean,
             .then(if (enabled) Modifier.clickable(onClick = onClick) else Modifier),
     ) {
         Column(
-            Modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 12.dp),
+            // A little more room below: the big value on top already carries extra line height.
+            Modifier.fillMaxSize().padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 16.dp),
             verticalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterVertically),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -582,9 +605,10 @@ private fun BentoCard(value: String, label: String, icon: Int, enabled: Boolean,
                 )
                 Icon(painterResource(icon), contentDescription = null, tint = colors.onSurfaceVariant, modifier = Modifier.size(24.dp))
             }
+            // Same weight and letter spacing as the search bar's text (bodyLarge), at label size.
             Text(
                 label,
-                style = MaterialTheme.typography.labelLarge,
+                style = MaterialTheme.typography.bodyLarge.copy(fontSize = MaterialTheme.typography.labelLarge.fontSize),
                 color = colors.onSurfaceVariant,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -682,8 +706,11 @@ private fun SearchContent(
     val focusManager = LocalFocusManager.current
     LaunchedEffect(open) {
         if (open) {
+            // Focusing the field brings the keyboard up by itself. Asking for it a second time
+            // could restart its slide-in (a jump), so only ask if it hasn't started shortly after.
             focus.requestFocus()
-            keyboard?.show()
+            delay(150)
+            if (!imeShowing) keyboard?.show()
         }
     }
     // Let go of the field only once the keyboard is fully gone (dropping it earlier made the
@@ -827,7 +854,8 @@ private fun SearchContent(
                 )
             }
             // The larger of navigation bar and keyboard, never both (stacking them overshot).
-            Spacer(Modifier.windowInsetsBottomHeight(WindowInsets.navigationBars.union(WindowInsets.ime)))
+            // Above the navigation bar; the lift above the keyboard is a translation (see sheetModifier).
+            Spacer(Modifier.windowInsetsBottomHeight(WindowInsets.navigationBars))
         }
     }
 }

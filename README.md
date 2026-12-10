@@ -20,8 +20,7 @@ A minimal Android home screen built to reduce screen time.
   your default browser. It is the Enter action when no app matches. The first time, you
   pick the engine (Google, DuckDuckGo, Bing, Ecosia, Brave Search, Startpage); long-press
   the home screen to change it.
-- The top match is highlighted: pressing **Enter/Go** opens it. When only one app
-  matches, it opens on its own. Long-press a result for app info.
+- The top match is highlighted: pressing **Enter/Go** opens it. Long-press a result for app info.
 - Back, swiping down, the home button, or tapping empty space closes the search; the
   background clears in step with the keyboard sliding away.
 - Swipe down on the home screen to pull down notifications.
