@@ -3,6 +3,8 @@ package dev.simplelauncher
 import android.text.format.DateFormat
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.material3.AlertDialog
+import kotlin.math.pow
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.RadioButton
@@ -167,10 +169,26 @@ private const val CARDS_LEAD = 1.25f
 /** 4.5 rows visible: the top half-row is cut off, showing that there is more to scroll to. */
 private val RowHeight = 60.dp
 /** Results that don't fit fold into a stack of their icons above the rows ("7 more"). */
-private val StackHeight = 44.dp
+private val StackHeight = 60.dp
 private val ListHeight = StackHeight + RowHeight * 4
 private const val STACK_ICONS = 3
-private val StackIconStep = 16.dp
+/** The vertical pile: the front icon's size, how much smaller each one behind it is, and how
+ *  far each peeks out above the one in front. */
+private val PileFront = 34.dp
+private const val PILE_SHRINK = 0.78f
+private val PilePeek = 5.dp
+/** Card pop-in when closing: starts once the keyboard is this far down; the second card later. */
+private const val POP_AT_KEYBOARD = 0.8f
+private const val POP_GAP_MS = 100L
+
+/** Size of a folded icon at stack depth [d] (0 = front). */
+private fun pileSize(d: Float): Dp = PileFront * PILE_SHRINK.pow(d)
+
+/** Centre (from the stack's top) of a folded icon at depth [d]: the pile is centred in the stack. */
+private fun pileCentre(d: Float): Dp {
+    val pileTop = (StackHeight - (PileFront + PilePeek * 2)) / 2
+    return pileTop + PilePeek * 2 - PilePeek * d + pileSize(d) / 2
+}
 
 /** Search bar (56dp) plus its 8dp gap above and 16dp gap below. */
 private val BarHeight = 56.dp
@@ -377,14 +395,14 @@ fun LauncherScreen(
             pops.forEach { it.snapTo(0f) }
         }
         // Closing: start as the keyboard is nearly down, not only once it is gone.
-        snapshotFlow { liveImeNow }.first { it <= keyboardHeight * 0.3f }
+        snapshotFlow { liveImeNow }.first { it <= keyboardHeight * POP_AT_KEYBOARD }
         if (fromReturn) delay(80)
         if (cardsVisible.value < 1f) pops.forEach { it.snapTo(0f) }
         cardsVisible.snapTo(1f)
         // Staggered: the second starts while the first is still settling.
         pops.forEachIndexed { i, a ->
             launch {
-                delay(i * 40L)
+                delay(i * POP_GAP_MS)
                 a.animateTo(1f, tween(360, easing = SoftSettle))
             }
         }
@@ -1047,7 +1065,10 @@ private fun StackedResults(
                     solo = { if (i == currentCount - 1) solo() else 0f },
                     top = {
                         val t = unfolded(i)
-                        val stackTop = (stackPx - with(density) { 56.dp.toPx() }) / 2f
+                        // Folded: the row sits so its (scaled) icon is at its place in the pile.
+                        val stackTop = with(density) {
+                            (pileCentre(depth(i).coerceIn(0f, STACK_ICONS.toFloat())) - 28.dp).toPx()
+                        }
                         val rowTop = rowsBottomPx - rowPx * (i + 1) + s() + with(density) { 2.dp.toPx() }
                         stackTop + (rowTop - stackTop) * t
                     },
@@ -1091,7 +1112,7 @@ private fun StackedResults(
                 .wrapContentHeight(Alignment.CenterVertically)
                 .graphicsLayer {
                     alpha = if (folded > 0) (1f - solo() * 2f).coerceIn(0f, 1f) else 0f
-                    translationX = (OpenInset + IconInset + StackIconStep * (STACK_ICONS - 1) + 28.dp + 10.dp).toPx()
+                    translationX = (OpenInset + IconInset + IconSize + 12.dp).toPx()
                 },
         )
     }
@@ -1118,22 +1139,14 @@ private fun StackRow(
     icon: @Composable () -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
-    val ring = colors.surface
-    // Folded scale of the icon (40dp -> 28dp).
-    val small = 0.7f
     Row(
         modifier
             .graphicsLayer {
                 val t = unfolded()
                 val alone = solo()
                 translationY = top()
-                // Alone: the whole row, small, grows into place.
-                val rowScale = 1f - (1f - (small + (1f - small) * t)) * alone
-                scaleX = rowScale
-                scaleY = rowScale
-                transformOrigin = TransformOrigin(0f, 0.5f)
-                // In the stack: the front icon at the left, others behind it to the right; one
-                // more fades in at the right as the front one leaves. Further ones are not drawn.
+                // In the pile: the front icon at the bottom, smaller ones peeking out above it; one
+                // more fades in at the back as the front one leaves. Further ones are not drawn.
                 val d = depth()
                 alpha = when {
                     t > 0f || alone > 0f -> 1f
@@ -1156,20 +1169,20 @@ private fun StackRow(
             Modifier
                 .size(IconSize)
                 .graphicsLayer {
+                    // Folded: smaller the further back it is, centred on the icon column (so the
+                    // front one grows straight into its row). The last one on its own stays in
+                    // the pile too; only its name shows.
                     val t = unfolded()
-                    val alone = solo()
-                    val scale = (small + (1f - small) * t) * (1f - alone) + alone
+                    val folded = pileSize(depth().coerceIn(0f, STACK_ICONS.toFloat())) / IconSize
+                    val scale = folded + (1f - folded) * t
                     scaleX = scale
                     scaleY = scale
-                    // Stack slot: the front (depth 0) at the left end, right where the row's icon
-                    // goes, so it drops straight down; deeper ones behind it to the right.
-                    val slot = depth().coerceIn(0f, STACK_ICONS.toFloat())
-                    val stackX = (StackIconStep * slot - 6.dp).toPx()
-                    translationX = stackX * (1f - t) * (1f - alone)
                 }
                 .drawBehind {
-                    // A ring in the background colour separates the stacked icons.
-                    drawCircle(ring, radius = size.minDimension / 2f + 3.dp.toPx(), alpha = (1f - unfolded()) * (1f - solo()))
+                    // A ring in the background colour separates the stacked icons. It stays the
+                    // same throughout (on the highlighted row, in the highlight's colour).
+                    val ring = if (isDefault) lerp(colors.surface, colors.secondaryContainer, unfolded()) else colors.surface
+                    drawCircle(ring, radius = size.minDimension / 2f + 3.dp.toPx())
                 },
         ) { icon() }
         Spacer(Modifier.width(16.dp))
