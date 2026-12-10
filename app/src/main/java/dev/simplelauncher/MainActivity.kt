@@ -6,6 +6,7 @@ import android.app.WallpaperColors
 import android.app.WallpaperManager
 import android.app.role.RoleManager
 import android.content.Intent
+import android.content.res.Configuration
 import android.graphics.Color
 import android.os.Build
 import android.os.Bundle
@@ -34,10 +35,6 @@ class MainActivity : ComponentActivity() {
     /** Bumped whenever the launcher should drop back to the plain home screen. */
     private val resetSignal = mutableIntStateOf(0)
 
-    /** Whether the system can blur the wallpaper behind our window right now. */
-    private val blurAvailable = mutableStateOf(false)
-    private var blurListener: Consumer<Boolean>? = null
-    private var lastBlurRadius = -1
     private var lastProgress = 0f
 
     /** Whether the current wallpaper is light, so text on it must be dark. */
@@ -64,9 +61,8 @@ class MainActivity : ComponentActivity() {
                 LauncherScreen(
                     vm = vm,
                     resetSignal = resetSignal.intValue,
-                    blurAvailable = blurAvailable.value,
                     wallpaperColors = wallpaperTextColors(wallpaperIsLight.value),
-                    onBackdropProgress = ::setWallpaperBlur,
+                    onBackdropProgress = ::onSearchProgress,
                     onRequestLocation = ::requestLocation,
                     onExpandNotifications = ::expandNotifications,
                 )
@@ -123,9 +119,13 @@ class MainActivity : ComponentActivity() {
         return tones.minOf { it.luminance() } > 0.45f
     }
 
-    /** Dark status/navigation bar icons on a light wallpaper, light ones once the search dims it. */
+    /**
+     * Dark status/navigation bar icons on a light wallpaper; once the search's background is up,
+     * dark icons in light mode and light ones in dark mode.
+     */
     private fun updateSystemBars() {
-        val dark = wallpaperIsLight.value && lastProgress < 0.5f
+        val nightMode = resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
+        val dark = if (lastProgress < 0.5f) wallpaperIsLight.value else !nightMode
         WindowCompat.getInsetsController(window, window.decorView).apply {
             isAppearanceLightStatusBars = dark
             isAppearanceLightNavigationBars = dark
@@ -141,22 +141,6 @@ class MainActivity : ComponentActivity() {
 
     private fun askForLocationOnce() {
         if (!vm.hasLocationPermission() && !askedForLocation()) requestLocation()
-    }
-
-    override fun onAttachedToWindow() {
-        super.onAttachedToWindow()
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            val listener = Consumer<Boolean> { blurAvailable.value = it }
-            blurListener = listener
-            windowManager.addCrossWindowBlurEnabledListener(mainExecutor, listener)
-        }
-    }
-
-    override fun onDetachedFromWindow() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            blurListener?.let { windowManager.removeCrossWindowBlurEnabledListener(it) }
-        }
-        super.onDetachedFromWindow()
     }
 
 
@@ -177,6 +161,7 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         vm.refreshWeather()
+        vm.refreshScreenTime()
     }
 
     override fun onStop() {
@@ -191,23 +176,13 @@ class MainActivity : ComponentActivity() {
         resetSignal.intValue++
     }
 
-    /** Blurs the wallpaper behind the window; [progress] runs from 0 (none) to 1 (full). */
-    private fun setWallpaperBlur(progress: Float) {
+    /** The search's opaque background fades in with [progress] (0 = home, 1 = open). */
+    private fun onSearchProgress(progress: Float) {
         if ((progress < 0.5f) != (lastProgress < 0.5f)) {
             lastProgress = progress
             updateSystemBars()
         }
         lastProgress = progress
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S || MAX_BLUR_DP == 0f) return
-        val radius = (progress.coerceIn(0f, 1f) * MAX_BLUR_DP * resources.displayMetrics.density).roundToInt()
-        if (radius == lastBlurRadius) return
-        lastBlurRadius = radius
-        // Blur everything behind the window (the wallpaper), full screen. The background-blur
-        // API only blurs behind the window's background drawable, which is transparent here,
-        // so it showed nothing.
-        if (radius > 0) window.addFlags(WindowManager.LayoutParams.FLAG_BLUR_BEHIND)
-        else window.clearFlags(WindowManager.LayoutParams.FLAG_BLUR_BEHIND)
-        window.attributes = window.attributes.apply { blurBehindRadius = radius }
     }
 
     private fun askedForLocation(): Boolean =
@@ -218,8 +193,5 @@ class MainActivity : ComponentActivity() {
         locationPermission.launch(Manifest.permission.ACCESS_COARSE_LOCATION)
     }
 
-    private companion object {
-        /** Wallpaper blur behind the search (Android 12+, when the system allows blur). */
-        const val MAX_BLUR_DP = 24f
-    }
+
 }

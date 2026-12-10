@@ -16,21 +16,35 @@ import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
+import android.text.format.DateFormat
+import java.time.LocalDate
+import java.time.LocalDateTime
+import java.time.format.DateTimeFormatter
+import java.time.format.TextStyle
 import java.util.Locale
 import kotlin.coroutines.resume
 import kotlin.math.roundToInt
+
+data class HourForecast(val label: String, val temperature: Int)
+data class DayForecast(val label: String, val description: String, val high: Int, val low: Int)
 
 data class Weather(
     val temperature: Int,
     val unit: String,
     val description: String,
+    val code: Int,
+    val isDay: Boolean,
     val place: String?,
     val fetchedAt: Long,
+    /** The next hours, starting with "Now". */
+    val hours: List<HourForecast> = emptyList(),
+    /** Today and the following days. */
+    val days: List<DayForecast> = emptyList(),
 )
 
 /**
- * Current weather from Open-Meteo (free, no API key), for the device's coarse location.
- * The last result is cached so the home screen shows something instantly.
+ * Current weather and a short forecast from Open-Meteo (free, no API key), for the device's
+ * coarse location. The last response is cached so the home screen shows something instantly.
  */
 class WeatherRepository(private val context: Context) {
 
@@ -41,13 +55,12 @@ class WeatherRepository(private val context: Context) {
             PackageManager.PERMISSION_GRANTED
 
     fun cached(): Weather? {
-        if (!prefs.contains("temp")) return null
-        return Weather(
-            temperature = prefs.getInt("temp", 0),
-            unit = prefs.getString("unit", "°") ?: "°",
-            description = prefs.getString("desc", "") ?: "",
+        val json = prefs.getString("json", null) ?: return null
+        return parse(
+            json,
+            fahrenheit = prefs.getBoolean("f", false),
             place = prefs.getString("place", null),
-            fetchedAt = prefs.getLong("at", 0),
+            at = prefs.getLong("at", 0),
         )
     }
 
@@ -58,6 +71,9 @@ class WeatherRepository(private val context: Context) {
             "https://api.open-meteo.com/v1/forecast" +
                 "?latitude=%.3f&longitude=%.3f".format(Locale.US, location.latitude, location.longitude) +
                 "&current=temperature_2m,weather_code,is_day" +
+                "&hourly=temperature_2m" +
+                "&daily=weather_code,temperature_2m_max,temperature_2m_min" +
+                "&forecast_days=6&timezone=auto" +
                 (if (fahrenheit) "&temperature_unit=fahrenheit" else "")
         )
         val json = runCatching {
@@ -71,24 +87,70 @@ class WeatherRepository(private val context: Context) {
             }
         }.getOrNull() ?: return@withContext null
 
-        val current = runCatching { JSONObject(json).getJSONObject("current") }.getOrNull()
-            ?: return@withContext null
-        val weather = Weather(
-            temperature = current.getDouble("temperature_2m").roundToInt(),
-            unit = if (fahrenheit) "°F" else "°C",
-            description = describe(current.getInt("weather_code"), current.optInt("is_day", 1) == 1),
-            place = placeName(location),
-            fetchedAt = System.currentTimeMillis(),
-        )
+        val place = placeName(location)
+        val at = System.currentTimeMillis()
+        val weather = parse(json, fahrenheit, place, at) ?: return@withContext null
         prefs.edit()
-            .putInt("temp", weather.temperature)
-            .putString("unit", weather.unit)
-            .putString("desc", weather.description)
-            .putString("place", weather.place)
-            .putLong("at", weather.fetchedAt)
+            .putString("json", json)
+            .putBoolean("f", fahrenheit)
+            .putString("place", place)
+            .putLong("at", at)
             .apply()
         weather
     }
+
+    private fun parse(json: String, fahrenheit: Boolean, place: String?, at: Long): Weather? = runCatching {
+        val root = JSONObject(json)
+        val current = root.getJSONObject("current")
+        val code = current.getInt("weather_code")
+        val isDay = current.optInt("is_day", 1) == 1
+        val locale = Locale.getDefault()
+
+        // Hours: from the current hour on (times are local, "2026-12-10T14:00").
+        val hours = mutableListOf<HourForecast>()
+        root.optJSONObject("hourly")?.let { h ->
+            val times = h.getJSONArray("time")
+            val temps = h.getJSONArray("temperature_2m")
+            val nowHour = current.getString("time").take(13) // "2026-12-10T13"
+            val hourFormat = DateTimeFormatter.ofPattern(DateFormat.getBestDateTimePattern(locale, "j"), locale)
+            var first = -1
+            for (i in 0 until times.length()) if (times.getString(i).take(13) >= nowHour) { first = i; break }
+            if (first >= 0) for (i in first until minOf(first + 6, times.length())) {
+                val label = if (i == first) "Now" else LocalDateTime.parse(times.getString(i)).format(hourFormat)
+                hours += HourForecast(label, if (i == first) current.getDouble("temperature_2m").roundToInt() else temps.getDouble(i).roundToInt())
+            }
+        }
+
+        val days = mutableListOf<DayForecast>()
+        root.optJSONObject("daily")?.let { d ->
+            val dates = d.getJSONArray("time")
+            val codes = d.getJSONArray("weather_code")
+            val highs = d.getJSONArray("temperature_2m_max")
+            val lows = d.getJSONArray("temperature_2m_min")
+            for (i in 0 until minOf(5, dates.length())) {
+                val date = LocalDate.parse(dates.getString(i))
+                val label = if (i == 0) "Today" else date.dayOfWeek.getDisplayName(TextStyle.FULL, locale)
+                days += DayForecast(
+                    label = label.replaceFirstChar { it.titlecase(locale) },
+                    description = describe(codes.getInt(i), true).replaceFirstChar { it.titlecase(locale) },
+                    high = highs.getDouble(i).roundToInt(),
+                    low = lows.getDouble(i).roundToInt(),
+                )
+            }
+        }
+
+        Weather(
+            temperature = current.getDouble("temperature_2m").roundToInt(),
+            unit = if (fahrenheit) "°F" else "°C",
+            description = describe(code, isDay),
+            code = code,
+            isDay = isDay,
+            place = place,
+            fetchedAt = at,
+            hours = hours,
+            days = days,
+        )
+    }.getOrNull()
 
     @SuppressLint("MissingPermission")
     private suspend fun currentLocation(): Location? {

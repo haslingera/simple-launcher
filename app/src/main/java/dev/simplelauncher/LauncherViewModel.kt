@@ -18,6 +18,21 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
 
     private val appRepo = AppRepository(app)
     private val weatherRepo = WeatherRepository(app)
+    private val screenTimeRepo = ScreenTime(app)
+
+    private val _screenTime = MutableStateFlow<Long?>(null)
+    /** Foreground time today in ms; null until usage access is allowed. */
+    val screenTime: StateFlow<Long?> = _screenTime.asStateFlow()
+
+    fun refreshScreenTime() {
+        viewModelScope.launch {
+            _screenTime.value = withContext(Dispatchers.IO) { runCatching { screenTimeRepo.todayMillis() }.getOrNull() }
+        }
+    }
+
+    fun openScreenTime() {
+        if (screenTimeRepo.hasAccess()) screenTimeRepo.openDashboard() else screenTimeRepo.openAccessSettings()
+    }
 
     private val apps = MutableStateFlow<List<AppEntry>>(emptyList())
 

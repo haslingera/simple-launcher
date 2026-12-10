@@ -111,6 +111,10 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.ui.unit.Dp
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.time.LocalDateTime
@@ -130,28 +134,32 @@ private const val CLOSE_MS = 220
 /** With a single match left, it opens after this pause (so you can see what is opening). */
 private const val AUTO_LAUNCH_DELAY_MS = 250L
 
-/** Rubber band: how far the hint can be pulled at most, and how quickly it stiffens. */
+/** Rubber band: how far the home screen can be pulled at most, and how quickly it stiffens. */
 private val BandMax = 40.dp
 private val BandStiffness = 140.dp
 
-/** Pull this far to arm the swipe (haptic tick, hint goes away); let go to open. */
+/** Pull this far to arm the swipe (haptic tick); let go to open. */
 private val ArmDistance = 130.dp
 
-/** The clock goes ahead of the hint by this factor, and shrinks to this size once the sheet is up. */
-private const val CLOCK_LEAD = 1.25f
-private const val CLOCK_OPEN_SCALE = 0.9f
+/** The cards go ahead of the search bar by this factor while pulling. */
+private const val CARDS_LEAD = 1.25f
 
-/** 4.5 rows visible: the top half-row fades out, showing that there is more to scroll to. */
+/** 4.5 rows visible: the top half-row is cut off, showing that there is more to scroll to. */
 private val RowHeight = 60.dp
 private val ListHeight = RowHeight * 4.5f
-private val FadeHeight = 120.dp
-/** (position within the fade, alpha) */
-private val FadeStops = listOf(0f to 0f, 0.125f to 0.03f, 0.25f to 0.12f, 0.375f to 0.28f, 0.5f to 0.5f,
-    0.625f to 0.72f, 0.75f to 0.88f, 0.875f to 0.97f, 1f to 1f)
+private val ListTopPadding = 8.dp
 
-/** Search bar (56dp) plus its 8dp gap above and 16dp gap to the keyboard. */
+/** Search bar (56dp) plus its 8dp gap above and 16dp gap below. */
+private val BarHeight = 56.dp
+private val BarGap = 16.dp
 private val BarBlock = 80.dp
 
+/** Once the search is open, the bar is as wide as the result rows. */
+private val OpenInset = 12.dp
+
+/** Bento cards: weather takes this share of the row, screen time the rest. */
+private val CardHeight = 80.dp
+private const val WEATHER_SHARE = 0.4f
 
 /**
  * How long an animation over [distanceDp] takes after a release at [velocityDpPerMs]: it carries
@@ -162,12 +170,17 @@ private fun durationFor(velocityDpPerMs: Float, distanceDp: Float): Int {
     return (0.7f * distanceDp / speed).toInt().coerceIn(140, 380)
 }
 
-@OptIn(ExperimentalLayoutApi::class)
+/** "2h 14m", "14m". */
+private fun formatDuration(ms: Long): String {
+    val minutes = ms / 60_000
+    return if (minutes >= 60) "${minutes / 60}h ${minutes % 60}m" else "${minutes}m"
+}
+
+@OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
 @Composable
 fun LauncherScreen(
     vm: LauncherViewModel,
     resetSignal: Int,
-    blurAvailable: Boolean,
     wallpaperColors: WallpaperTextColors,
     onBackdropProgress: (Float) -> Unit,
     onRequestLocation: () -> Unit,
@@ -177,19 +190,22 @@ fun LauncherScreen(
     val keyboard = LocalSoftwareKeyboardController.current
     val density = LocalDensity.current
     val view = LocalView.current
+    val colors = MaterialTheme.colorScheme
 
-    // 0 = home, 1 = sheet up. Driven by animations only; while dragging, only the rubber band moves.
+    // 0 = home, 1 = search open. Driven by animations only; while dragging, only the rubber band moves.
     val progress = remember { Animatable(0f) }
     // How far the finger has pulled up (px). Shown through the rubber band, never 1:1.
     val pull = remember { Animatable(0f) }
     var armed by remember { mutableStateOf(false) }
     var searchOpen by remember { mutableStateOf(false) }
     var launching by remember { mutableStateOf(false) }
+    var forecastOpen by remember { mutableStateOf(false) }
 
     val query by vm.query.collectAsStateWithLifecycle()
     val results by vm.results.collectAsStateWithLifecycle()
     val weather by vm.weather.collectAsStateWithLifecycle()
     val engine by vm.engine.collectAsStateWithLifecycle()
+    val screenTime by vm.screenTime.collectAsStateWithLifecycle()
 
     // The engine picker: null = hidden, "" = opened from the home screen, else a search to run
     // once an engine is picked (first web search).
@@ -200,22 +216,25 @@ fun LauncherScreen(
         snapshotFlow { progress.value.coerceIn(0f, 1f) }.collect { currentProgressCallback(it) }
     }
 
-    // Measurements for placing the clock in the middle of the space above the sheet.
+    // Screen time keeps counting while the launcher is visible.
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(60_000)
+            vm.refreshScreenTime()
+        }
+    }
+
     var rootHeight by remember { mutableFloatStateOf(0f) }
-    var sheetContentHeight by remember { mutableFloatStateOf(0f) }
-    var clockCenter by remember { mutableFloatStateOf(0f) }
-    // The keyboard's height, remembered from its last appearance, so the clock can head for its
-    // final spot before the keyboard has finished (or even started) sliding in.
+    // The keyboard's height, remembered from its last appearance, so the screen-time block can
+    // head for its final spot before the keyboard has finished (or even started) sliding in.
     val imeTargetBottom = WindowInsets.imeAnimationTarget.getBottom(density)
     var keyboardHeight by remember { mutableFloatStateOf(0f) }
     if (imeTargetBottom > 0) keyboardHeight = imeTargetBottom.toFloat()
     val navBarHeight = WindowInsets.navigationBars.getBottom(density).toFloat()
+    val openBottom = maxOf(navBarHeight, if (keyboardHeight > 0f) keyboardHeight else rootHeight * 0.38f)
 
-    fun sheetFinalHeight(): Float {
-        val content = if (sheetContentHeight > 0f) sheetContentHeight else with(density) { (ListHeight + BarBlock).toPx() }
-        val bottom = maxOf(navBarHeight, if (keyboardHeight > 0f) keyboardHeight else rootHeight * 0.38f)
-        return content + bottom
-    }
+    // Side margin on the home screen: the same as the gap from the bar to the bottom of the screen.
+    val homeInset = BarGap + with(density) { navBarHeight.toDp() }
 
     fun open(durationMs: Int) {
         searchOpen = true
@@ -259,12 +278,13 @@ fun LauncherScreen(
             close(animate = false)
             pull.snapTo(0f)
             armed = false
+            forecastOpen = false
         }
     }
 
     // Close the search the moment the keyboard *starts* to hide (e.g. on back), not when it is
-    // gone, so the backdrop clears while the keyboard slides away. Opening needs the keyboard to
-    // have appeared first, otherwise this would close the search before it is shown.
+    // gone, so the background clears while the keyboard slides away. Opening needs the keyboard
+    // to have appeared first, otherwise this would close the search before it is shown.
     var imeWasShown by remember { mutableStateOf(false) }
     LaunchedEffect(imeTargetBottom > 0, searchOpen) {
         when {
@@ -286,21 +306,16 @@ fun LauncherScreen(
     BackHandler(enabled = searchOpen) { close() }
     BackHandler(enabled = !searchOpen) { /* Home has nowhere to go back to. */ }
 
-    // No container behind the results: the dimmed wallpaper is their background, so it dims
-    // enough for the light text to read, more on a light wallpaper.
-    val maxDim = (if (wallpaperColors.isLight) 0.6f else 0.4f) + if (blurAvailable) 0f else 0.15f
-    val scrim = MaterialTheme.colorScheme.scrim
-
     val bandMaxPx = with(density) { BandMax.toPx() }
     val bandStiffnessPx = with(density) { BandStiffness.toPx() }
     fun band(pullPx: Float) = bandMaxPx * (1f - exp(-maxOf(pullPx, 0f) / bandStiffnessPx))
-
 
     Box(
         Modifier
             .fillMaxSize()
             .onSizeChanged { rootHeight = it.height.toFloat() }
-            .background(scrim.copy(alpha = progress.value.coerceIn(0f, 1f) * maxDim))
+            // Searching: a solid surface colour from the palette fades in over the wallpaper.
+            .background(colors.surface.copy(alpha = progress.value.coerceIn(0f, 1f)))
             // Long-press the home screen for the (only) setting: the web search engine.
             .pointerInput(searchOpen) {
                 if (searchOpen) return@pointerInput
@@ -343,7 +358,7 @@ fun LauncherScreen(
                         if (opens) {
                             // A quick flick opens without reaching the threshold: tick now instead.
                             if (!armed) tick(true)
-                            open(durationFor(v, sheetFinalHeight() / density.density))
+                            open(durationFor(v, openBottom / density.density))
                         } else {
                             val ms = durationFor(v, 60f) + 140
                             scope.launch { pull.animateTo(0f, tween(ms, easing = Bounce)) }
@@ -371,53 +386,85 @@ fun LauncherScreen(
                 }
             },
     ) {
-        HomeContent(
+        // Home: the bento cards, right above the search bar.
+        BentoCards(
             weather = weather,
             hasLocationPermission = vm.hasLocationPermission(),
-            onRequestLocation = onRequestLocation,
-            textColor = wallpaperColors.text,
-            // Measured before the layer, so the shift doesn't feed back into the measurement.
-            clockModifier = Modifier
-                .onGloballyPositioned { clockCenter = it.positionInRoot().y + it.size.height / 2f }
+            screenTime = screenTime,
+            enabled = !searchOpen,
+            onWeather = { if (weather != null) forecastOpen = true else onRequestLocation() },
+            onScreenTime = vm::openScreenTime,
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .navigationBarsPadding()
+                .padding(start = homeInset, end = homeInset, bottom = BarBlock)
                 .graphicsLayer {
-                    val p = progress.value
-                    val target = (rootHeight - sheetFinalHeight()) / 2f
-                    translationY = -band(pull.value) * CLOCK_LEAD + p * (target - clockCenter)
-                    val scale = 1f - p * (1f - CLOCK_OPEN_SCALE)
+                    val p = progress.value.coerceIn(0f, 1f)
+                    translationY = -band(pull.value) * CARDS_LEAD - p * 24.dp.toPx()
+                    alpha = (1f - p * 1.6f).coerceIn(0f, 1f)
+                    val scale = 1f - p * 0.04f
                     scaleX = scale
                     scaleY = scale
                 },
         )
 
+        // Searching: today's screen time, centred in the space above the results.
+        screenTime?.let { ms ->
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .statusBarsPadding()
+                    .padding(bottom = with(density) { openBottom.toDp() } + ListHeight + BarBlock)
+                    .graphicsLayer {
+                        val p = progress.value.coerceIn(0f, 1f)
+                        alpha = ((p - 0.3f) / 0.7f).coerceIn(0f, 1f)
+                        translationY = (1f - progress.value) * 24.dp.toPx()
+                    },
+                contentAlignment = Alignment.Center,
+            ) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(
+                        formatDuration(ms),
+                        style = MaterialTheme.typography.displaySmall.copy(fontWeight = FontWeight.ExtraBold),
+                        color = colors.onSurface,
+                    )
+                    Text(
+                        stringResource(R.string.screen_time_open),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = colors.onSurfaceVariant,
+                    )
+                }
+            }
+        }
+
         // Always there: the search bar sits at the bottom of the home screen and rides up with
         // the keyboard. Tapping it, or swiping up, opens the search.
         val imeShowing = WindowInsets.ime.getBottom(density) > 0
-        run {
-            SearchContent(
-                open = searchOpen,
-                imeShowing = imeShowing,
-                listAlpha = { progress.value.coerceIn(0f, 1f) },
-                onFieldFocused = { if (!searchOpen) open(CLOSE_MS) },
-                sheetModifier = Modifier.graphicsLayer {
-                    // The rubber band holds the bar back while pulling up.
-                    translationY = -band(pull.value)
-                },
-                onContentHeight = { sheetContentHeight = it.toFloat() },
-                query = query,
-                results = results,
-                cachedIcon = vm::cachedIcon,
-                loadIcon = vm::icon,
-                onQueryChange = vm::setQuery,
-                onLaunch = ::launchApp,
-                onAppInfo = vm::openAppInfo,
-                engine = engine,
-                onSearchWeb = ::searchTheWeb,
-                onDismiss = { velocityDpPerMs ->
-                    if (velocityDpPerMs == null) close()
-                    else close(durationFor(velocityDpPerMs, sheetFinalHeight() / density.density))
-                },
-            )
-        }
+        val p = progress.value.coerceIn(0f, 1f)
+        SearchContent(
+            open = searchOpen,
+            imeShowing = imeShowing,
+            listAlpha = { progress.value.coerceIn(0f, 1f) },
+            barInset = homeInset + (OpenInset - homeInset) * p,
+            onFieldFocused = { if (!searchOpen) open(CLOSE_MS) },
+            sheetModifier = Modifier.graphicsLayer {
+                // The rubber band holds the bar back while pulling up.
+                translationY = -band(pull.value)
+            },
+            query = query,
+            results = results,
+            cachedIcon = vm::cachedIcon,
+            loadIcon = vm::icon,
+            onQueryChange = vm::setQuery,
+            onLaunch = ::launchApp,
+            onAppInfo = vm::openAppInfo,
+            engine = engine,
+            onSearchWeb = ::searchTheWeb,
+            onDismiss = { velocityDpPerMs ->
+                if (velocityDpPerMs == null) close()
+                else close(durationFor(velocityDpPerMs, openBottom / density.density))
+            },
+        )
     }
 
     pickerFor?.let { pending ->
@@ -435,69 +482,153 @@ fun LauncherScreen(
             onDismiss = { pickerFor = null },
         )
     }
+
+    val forecast = weather
+    if (forecastOpen && forecast != null) {
+        ModalBottomSheet(onDismissRequest = { forecastOpen = false }) {
+            ForecastSheet(forecast)
+        }
+    }
 }
 
 @Composable
-private fun HomeContent(
+private fun weatherIcon(weather: Weather?): Int = when {
+    weather == null -> R.drawable.ic_cloud
+    weather.code <= 1 -> if (weather.isDay) R.drawable.ic_sun else R.drawable.ic_moon
+    else -> R.drawable.ic_cloud
+}
+
+/** The home screen's two cards: weather (narrower) and today's screen time, as wide as the bar. */
+@Composable
+private fun BentoCards(
     weather: Weather?,
     hasLocationPermission: Boolean,
-    onRequestLocation: () -> Unit,
-    textColor: Color,
-    clockModifier: Modifier,
+    screenTime: Long?,
+    enabled: Boolean,
+    onWeather: () -> Unit,
+    onScreenTime: () -> Unit,
+    modifier: Modifier,
 ) {
-    val context = LocalContext.current
-    val now by produceState(LocalDateTime.now()) {
-        while (true) {
-            value = LocalDateTime.now()
-            delay(60_000L - (System.currentTimeMillis() % 60_000L))
-        }
-    }
     val locale = Locale.getDefault()
-    val dateText = now.format(
-        DateTimeFormatter.ofPattern(DateFormat.getBestDateTimePattern(locale, "EEEdMMM"), locale)
-    )
-    val infoLine = listOfNotNull(
-        dateText,
-        weather?.let { "${it.temperature}${it.unit}" },
-        weather?.description?.ifEmpty { null }?.replaceFirstChar { it.titlecase(locale) },
-    ).joinToString("  ·  ")
-
-    val type = MaterialTheme.typography
-    val onWallpaper = textColor
-
-    Column(
-        Modifier
-            .fillMaxSize()
-            .navigationBarsPadding()
-            .padding(horizontal = 24.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        Spacer(Modifier.weight(1f))
-        Column(clockModifier, horizontalAlignment = Alignment.CenterHorizontally) {
-        Text(
-            infoLine,
-            style = type.titleLarge.copy(fontWeight = FontWeight.SemiBold),
-            color = onWallpaper,
-            textAlign = TextAlign.Center,
+    Row(modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        BentoCard(
+            value = weather?.let { "${it.temperature}${it.unit}" } ?: "–",
+            label = when {
+                weather != null -> weather.description.replaceFirstChar { it.titlecase(locale) }
+                !hasLocationPermission -> stringResource(R.string.weather_tap)
+                else -> stringResource(R.string.weather_loading)
+            },
+            icon = weatherIcon(weather),
+            enabled = enabled,
+            onClick = onWeather,
+            modifier = Modifier.weight(WEATHER_SHARE),
         )
-        if (weather == null && !hasLocationPermission) {
+        BentoCard(
+            value = screenTime?.let(::formatDuration) ?: "–",
+            label = stringResource(if (screenTime != null) R.string.screen_time_card else R.string.screen_time_allow),
+            icon = R.drawable.ic_hourglass,
+            enabled = enabled,
+            onClick = onScreenTime,
+            modifier = Modifier.weight(1f - WEATHER_SHARE),
+        )
+    }
+}
+
+@Composable
+private fun BentoCard(value: String, label: String, icon: Int, enabled: Boolean, onClick: () -> Unit, modifier: Modifier) {
+    val colors = MaterialTheme.colorScheme
+    Surface(
+        onClick = onClick,
+        enabled = enabled,
+        shape = RoundedCornerShape(24.dp),
+        color = colors.surfaceContainerHigh,
+        contentColor = colors.onSurface,
+        modifier = modifier.height(CardHeight),
+    ) {
+        Column(
+            Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterVertically),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    value,
+                    style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Bold),
+                    maxLines = 1,
+                    modifier = Modifier.weight(1f),
+                )
+                Icon(painterResource(icon), contentDescription = null, tint = colors.onSurfaceVariant, modifier = Modifier.size(24.dp))
+            }
             Text(
-                "Tap to show weather",
-                style = type.labelLarge,
-                color = onWallpaper.copy(alpha = 0.85f),
-                modifier = Modifier
-                    .padding(top = 4.dp)
-                    .clickable(
-                        interactionSource = remember { MutableInteractionSource() },
-                        indication = null,
-                        onClick = onRequestLocation,
-                    ),
+                label,
+                style = MaterialTheme.typography.labelLarge,
+                color = colors.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
             )
         }
+    }
+}
+
+/** The forecast, in a Material bottom sheet: now, the next hours and the next days. */
+@Composable
+private fun ForecastSheet(weather: Weather) {
+    val colors = MaterialTheme.colorScheme
+    val type = MaterialTheme.typography
+    val locale = Locale.getDefault()
+    val today = weather.days.firstOrNull()
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .padding(start = 24.dp, end = 24.dp, bottom = 24.dp),
+    ) {
+        Row(verticalAlignment = Alignment.Bottom) {
+            Column(Modifier.weight(1f)) {
+                weather.place?.let { Text(it, style = type.titleSmall, color = colors.onSurfaceVariant) }
+                Text("${weather.temperature}${weather.unit}", style = type.displayMedium)
+                Text(
+                    listOfNotNull(
+                        weather.description.replaceFirstChar { it.titlecase(locale) },
+                        today?.let { "H ${it.high}°  L ${it.low}°" },
+                    ).joinToString("  ·  "),
+                    style = type.bodyLarge,
+                    color = colors.onSurfaceVariant,
+                )
+            }
+            Icon(painterResource(weatherIcon(weather)), contentDescription = null, tint = colors.primary, modifier = Modifier.size(56.dp))
         }
-        // Centred in the space above the search bar.
-        Spacer(Modifier.weight(1f))
-        Spacer(Modifier.height(BarBlock))
+        if (weather.hours.isNotEmpty()) {
+            Row(
+                Modifier
+                    .padding(top = 24.dp, bottom = 8.dp)
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(20.dp))
+                    .background(colors.surfaceContainerHigh)
+                    .padding(vertical = 16.dp, horizontal = 12.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                weather.hours.forEach { hour ->
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text(hour.label, style = type.labelMedium, color = colors.onSurfaceVariant)
+                        Spacer(Modifier.height(6.dp))
+                        Text("${hour.temperature}°", style = type.titleMedium)
+                    }
+                }
+            }
+        }
+        weather.days.forEach { day ->
+            Row(Modifier.fillMaxWidth().height(48.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(day.label, style = type.bodyLarge, modifier = Modifier.weight(1f))
+                Text(day.description, style = type.bodyLarge, color = colors.onSurfaceVariant, modifier = Modifier.width(128.dp), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text("${day.high}° / ${day.low}°", style = type.bodyLarge, textAlign = TextAlign.End, modifier = Modifier.width(80.dp))
+            }
+        }
+        Text(
+            stringResource(R.string.weather_credit),
+            style = type.labelSmall,
+            color = colors.onSurfaceVariant,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
+        )
     }
 }
 
@@ -506,9 +637,9 @@ private fun SearchContent(
     open: Boolean,
     imeShowing: Boolean,
     listAlpha: () -> Float,
+    barInset: Dp,
     onFieldFocused: () -> Unit,
     sheetModifier: Modifier,
-    onContentHeight: (Int) -> Unit,
     query: String,
     results: List<AppEntry>,
     cachedIcon: (AppEntry) -> ImageBitmap?,
@@ -535,6 +666,8 @@ private fun SearchContent(
     LaunchedEffect(open, imeShowing) {
         if (!open && !imeShowing) focusManager.clearFocus()
     }
+    val listState = rememberLazyListState()
+    LaunchedEffect(query) { listState.scrollToItem(0) }
     val density = LocalDensity.current
     val dismissDistance = with(density) { 56.dp.toPx() }
     val colors = MaterialTheme.colorScheme
@@ -561,7 +694,7 @@ private fun SearchContent(
                 }
             },
     ) {
-        // Tapping anywhere above the sheet dismisses the search.
+        // Tapping anywhere above the results dismisses the search.
         Box(
             Modifier
                 .fillMaxSize()
@@ -573,9 +706,8 @@ private fun SearchContent(
                 ),
         )
 
-        // No container: the results and search bar slide up together over the dimmed wallpaper.
-        // Fixed height (4.5 rows), so nothing above moves while you type; it reaches behind the
-        // keyboard, so it rides up with it.
+        // The results and search bar ride up with the keyboard. Fixed height (4.5 rows), so
+        // nothing above moves while you type.
         Column(
             Modifier
                 .align(Alignment.BottomCenter)
@@ -585,40 +717,28 @@ private fun SearchContent(
             Box(
                 Modifier
                     .fillMaxWidth()
-                    .height(ListHeight + BarBlock)
-                    .onSizeChanged { onContentHeight(it.height) },
+                    .height(ListHeight + BarBlock),
             ) {
                 // Best match at the bottom, right above the search bar. The list runs down behind
-                // the bar (it stops at the bar's bottom edge), so rows scroll away under it, and
-                // its top half-row fades out.
+                // the bar, so rows scroll away under it; the top half-row is simply cut off.
                 LazyColumn(
+                    state = listState,
                     reverseLayout = true,
                     userScrollEnabled = open,
-                    // Top padding: scrolled to the end, the last row rests below the fade, fully visible.
-                    contentPadding = PaddingValues(top = FadeHeight, bottom = BarBlock - 16.dp),
+                    contentPadding = PaddingValues(top = ListTopPadding, bottom = BarBlock - BarGap),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(ListHeight + BarBlock - 16.dp)
+                        .height(ListHeight + BarBlock - BarGap)
                         .graphicsLayer {
                             compositingStrategy = CompositingStrategy.Offscreen
                             alpha = listAlpha()
                         }
                         .drawWithContent {
                             drawContent()
-                            drawRect(
-                                // Eased (smoothstep-like) ramp, so the top rows dissolve rather
-                                // than being cut off.
-                                brush = Brush.verticalGradient(
-                                    *FadeStops.map { (at, a) ->
-                                        (at * FadeHeight.toPx() / size.height) to Color.Black.copy(alpha = a)
-                                    }.toTypedArray(),
-                                ),
-                                blendMode = BlendMode.DstIn,
-                            )
                             // Nothing may show around the bar's rounded ends: cut out the pill
                             // itself and everything below its middle line.
-                            val barH = 56.dp.toPx() // the M3 search bar input height
-                            val inset = 12.dp.toPx()
+                            val barH = BarHeight.toPx()
+                            val inset = OpenInset.toPx()
                             drawRect(
                                 color = Color.Black,
                                 topLeft = Offset(0f, size.height - barH / 2f),
@@ -657,6 +777,16 @@ private fun SearchContent(
                         }
                     }
                 }
+                // A thin line along the top while rows are hidden above (scroll up for them).
+                val moreAbove = open && listState.canScrollForward
+                val dividerAlpha by animateFloatAsState(if (moreAbove) 1f else 0f, tween(150), label = "divider")
+                HorizontalDivider(
+                    color = colors.outlineVariant,
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .padding(horizontal = 24.dp)
+                        .graphicsLayer { alpha = dividerAlpha },
+                )
                 SearchField(
                     query = query,
                     onQueryChange = onQueryChange,
@@ -668,7 +798,7 @@ private fun SearchContent(
                     onFocused = onFieldFocused,
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
-                        .padding(start = 12.dp, end = 12.dp, bottom = 16.dp),
+                        .padding(start = barInset, end = barInset, bottom = BarGap),
                 )
             }
             // The larger of navigation bar and keyboard, never both (stacking them overshot).

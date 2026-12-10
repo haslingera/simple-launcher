@@ -5,4 +5,10 @@
     <string name="the_web">the web</string>
     <string name="engine_title">Search engine</string>
     <string name="engine_first_title">Search the web with</string>
+    <string name="screen_time_card">Screen time today</string>
+    <string name="screen_time_allow">Tap to show screen time</string>
+    <string name="screen_time_open">On your phone today</string>
+    <string name="weather_tap">Tap to show weather</string>
+    <string name="weather_loading">Loading weather</string>
+    <string name="weather_credit">Weather data by Open-Meteo</string>
 </resources>

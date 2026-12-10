@@ -4,6 +4,8 @@ import android.os.Build
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.lightColorScheme
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.runtime.Composable
@@ -13,18 +15,38 @@ import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
 
 /**
- * Material 3 theme. Uses the system's dynamic (wallpaper-based) colours on Android 12+,
- * and the Material baseline palette otherwise. Always dark: the launcher sits on a
- * dimmed wallpaper, so light text is what stays readable.
+ * Material 3 theme, light or dark as the system is set. Uses the system's dynamic
+ * (wallpaper-based) colours on Android 12+, and the Material baseline palette otherwise.
  */
 @Composable
-fun LauncherTheme(content: @Composable () -> Unit) {
-    val colors = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-        repairDarkScheme(dynamicDarkColorScheme(LocalContext.current))
-    } else {
-        darkColorScheme()
+fun LauncherTheme(dark: Boolean = isSystemInDarkTheme(), content: @Composable () -> Unit) {
+    val context = LocalContext.current
+    val colors = when {
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && dark -> repairDarkScheme(dynamicDarkColorScheme(context))
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> repairLightScheme(dynamicLightColorScheme(context))
+        dark -> darkColorScheme()
+        else -> lightColorScheme()
     }
     MaterialTheme(colorScheme = colors, content = content)
+}
+
+/** As [repairDarkScheme], for the light scheme: text roles must be dark, surfaces light. */
+private fun repairLightScheme(c: ColorScheme): ColorScheme {
+    val base = lightColorScheme()
+    fun dark(v: Color, fallback: Color) = if (v.luminance() < 0.2f) v else fallback
+    fun light(v: Color, fallback: Color) = if (v.luminance() > 0.5f) v else fallback
+    return c.copy(
+        primary = dark(c.primary, base.primary),
+        onSurface = dark(c.onSurface, base.onSurface),
+        onSurfaceVariant = dark(c.onSurfaceVariant, base.onSurfaceVariant),
+        onSecondaryContainer = dark(c.onSecondaryContainer, base.onSecondaryContainer),
+        onPrimaryContainer = dark(c.onPrimaryContainer, base.onPrimaryContainer),
+        surface = light(c.surface, base.surface),
+        surfaceContainerLow = light(c.surfaceContainerLow, base.surfaceContainerLow),
+        surfaceContainerHigh = light(c.surfaceContainerHigh, base.surfaceContainerHigh),
+        secondaryContainer = light(c.secondaryContainer, base.secondaryContainer),
+        outlineVariant = light(c.outlineVariant, base.outlineVariant),
+    )
 }
 
 /**
@@ -42,6 +64,8 @@ private fun repairDarkScheme(c: ColorScheme): ColorScheme {
         onSecondaryContainer = light(c.onSecondaryContainer, base.onSecondaryContainer),
         onPrimaryContainer = light(c.onPrimaryContainer, base.onPrimaryContainer),
         secondaryContainer = dark(c.secondaryContainer, base.secondaryContainer),
+        surface = dark(c.surface, base.surface),
+        surfaceContainerLow = dark(c.surfaceContainerLow, base.surfaceContainerLow),
         surfaceContainerHigh = dark(c.surfaceContainerHigh, base.surfaceContainerHigh),
     )
 }
