@@ -142,7 +142,10 @@ private const val CLOCK_OPEN_SCALE = 0.6f
 /** 4.5 rows visible: the top half-row fades out, showing that there is more to scroll to. */
 private val RowHeight = 60.dp
 private val ListHeight = RowHeight * 4.5f
-private val FadeHeight = RowHeight / 2
+private val FadeHeight = 80.dp
+/** (position within the fade, alpha) */
+private val FadeStops = listOf(0f to 0f, 0.125f to 0.03f, 0.25f to 0.12f, 0.375f to 0.28f, 0.5f to 0.5f,
+    0.625f to 0.72f, 0.75f to 0.88f, 0.875f to 0.97f, 1f to 1f)
 
 /** Search bar (56dp) plus its 8dp gap above and 16dp gap to the keyboard. */
 private val BarBlock = 80.dp
@@ -285,7 +288,7 @@ fun LauncherScreen(
 
     // No container behind the results: the dimmed wallpaper is their background, so it dims
     // enough for the light text to read, more on a light wallpaper.
-    val maxDim = if (wallpaperColors.isLight) 0.6f else 0.4f
+    val maxDim = (if (wallpaperColors.isLight) 0.6f else 0.4f) + if (blurAvailable) 0f else 0.15f
     val scrim = MaterialTheme.colorScheme.scrim
 
     val bandMaxPx = with(density) { BandMax.toPx() }
@@ -608,9 +611,12 @@ private fun SearchContent(
                         .drawWithContent {
                             drawContent()
                             drawRect(
+                                // Eased (smoothstep-like) ramp, so the top rows dissolve rather
+                                // than being cut off.
                                 brush = Brush.verticalGradient(
-                                    0f to Color.Transparent,
-                                    FadeHeight.toPx() / size.height to Color.Black,
+                                    *FadeStops.map { (at, a) ->
+                                        (at * FadeHeight.toPx() / size.height) to Color.Black.copy(alpha = a)
+                                    }.toTypedArray(),
                                 ),
                                 blendMode = BlendMode.DstIn,
                             )

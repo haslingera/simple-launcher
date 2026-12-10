@@ -211,7 +211,7 @@ class MainActivity : ComponentActivity() {
         }
         lastProgress = progress
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S || MAX_BLUR_DP == 0f) return
-        val radius = (progress * MAX_BLUR_DP * resources.displayMetrics.density).roundToInt()
+        val radius = (progress.coerceIn(0f, 1f) * MAX_BLUR_DP * resources.displayMetrics.density).roundToInt()
         if (radius == lastBlurRadius) return
         lastBlurRadius = radius
         window.setBackgroundBlurRadius(radius)
@@ -226,7 +226,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private companion object {
-        /** 0 = no blur: the search sheet design only dims the wallpaper. */
-        const val MAX_BLUR_DP = 0f
+        /** Wallpaper blur behind the search (Android 12+, when the system allows blur). */
+        const val MAX_BLUR_DP = 24f
     }
 }
