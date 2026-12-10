@@ -35,6 +35,9 @@ class MainActivity : ComponentActivity() {
     /** Bumped whenever the launcher should drop back to the plain home screen. */
     private val resetSignal = mutableIntStateOf(0)
 
+    /** Bumped whenever the home screen comes back into view, for the cards' pop-in. */
+    private val returnSignal = mutableIntStateOf(0)
+
     private var lastProgress = 0f
 
     /** Whether the current wallpaper is light, so text on it must be dark. */
@@ -61,6 +64,7 @@ class MainActivity : ComponentActivity() {
                 LauncherScreen(
                     vm = vm,
                     resetSignal = resetSignal.intValue,
+                    returnSignal = returnSignal.intValue,
                     wallpaperColors = wallpaperTextColors(wallpaperIsLight.value),
                     onBackdropProgress = ::onSearchProgress,
                     onRequestLocation = ::requestLocation,
@@ -162,6 +166,11 @@ class MainActivity : ComponentActivity() {
         super.onResume()
         vm.refreshWeather()
         vm.refreshScreenTime()
+    }
+
+    override fun onStart() {
+        super.onStart()
+        returnSignal.intValue++
     }
 
     override fun onStop() {

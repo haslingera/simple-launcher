@@ -14,8 +14,8 @@ A minimal Android home screen built to reduce screen time.
   away). The bar rides up on the keyboard, a solid colour from your palette fades in over
   the wallpaper, and today's screen time shows above the results.
 - **Type:** matching apps appear above the search bar, icon on the left, best match
-  right above the bar. 4.5 rows show (the top half-row is cut off, with a thin line while
-  more rows are hidden above); more scroll behind the bar. An empty search shows **no apps**.
+  right above the bar. Four rows show; the rest fold into a stack of their icons above
+  them ("7 more"). Drag down to bring them out of the stack one by one, or tap the stack. An empty search shows **no apps**.
 - **Search the web:** once you type, a "Search <engine> for …" row opens your query in
   your default browser. It is the Enter action when no app matches. The first time, you
   pick the engine (Google, DuckDuckGo, Bing, Ecosia, Brave Search, Startpage); long-press

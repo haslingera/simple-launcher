@@ -113,10 +113,21 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.ui.unit.Dp
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.rememberDraggableState
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.ui.zIndex
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.foundation.layout.wrapContentHeight
+import androidx.compose.animation.core.animate
+import kotlinx.coroutines.flow.first
+import androidx.compose.runtime.mutableIntStateOf
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.time.LocalDateTime
@@ -129,6 +140,9 @@ private val Emphasized = CubicBezierEasing(0.2f, 0f, 0f, 1f)
 
 /** A gentle overshoot: used for opening and for springing back, so both settle with a small bounce. */
 private val Bounce = CubicBezierEasing(0.34f, 1.18f, 0.64f, 1f)
+
+/** The cards' pop-in: a soft settle with the slightest overshoot. */
+private val SoftSettle = CubicBezierEasing(0.3f, 1.1f, 0.6f, 1f)
 
 /** Default close length (back, tap outside); a swipe down uses the finger's speed instead. */
 private const val CLOSE_MS = 220
@@ -145,8 +159,11 @@ private const val CARDS_LEAD = 1.25f
 
 /** 4.5 rows visible: the top half-row is cut off, showing that there is more to scroll to. */
 private val RowHeight = 60.dp
-private val ListHeight = RowHeight * 4.5f
-private val ListTopPadding = 8.dp
+/** Results that don't fit fold into a stack of their icons above the rows ("7 more"). */
+private val StackHeight = 44.dp
+private val ListHeight = StackHeight + RowHeight * 4
+private const val STACK_ICONS = 3
+private val StackIconStep = 16.dp
 
 /** Search bar (56dp) plus its 8dp gap above and 16dp gap below. */
 private val BarHeight = 56.dp
@@ -157,7 +174,7 @@ private val BarBlock = 80.dp
 private val OpenInset = 12.dp
 
 /** Bento cards: weather takes this share of the row, screen time the rest. */
-private val CardHeight = 80.dp
+private val CardHeight = 84.dp
 private const val WEATHER_SHARE = 0.4f
 
 /**
@@ -180,6 +197,8 @@ private fun formatDuration(ms: Long): String {
 fun LauncherScreen(
     vm: LauncherViewModel,
     resetSignal: Int,
+    /** Bumped whenever the home screen comes back into view (unlock, back from an app or recents). */
+    returnSignal: Int,
     wallpaperColors: WallpaperTextColors,
     onBackdropProgress: (Float) -> Unit,
     onRequestLocation: () -> Unit,
@@ -316,6 +335,28 @@ fun LauncherScreen(
             if (progress.isRunning) return@collect
             progress.snapTo((live / full).coerceIn(0f, 1f))
             if (live <= 0f) close(animate = false)
+        }
+    }
+
+    // The cards: they drop away when the search opens, and pop in one after the other once it is
+    // fully closed (keyboard down), or shortly after the home screen comes back into view.
+    val pops = remember { List(2) { Animatable(0f) } }
+    var seenReturn by remember { mutableIntStateOf(returnSignal) }
+    LaunchedEffect(searchOpen, returnSignal) {
+        if (searchOpen) {
+            pops.forEach { launch { it.animateTo(0f, tween(120)) } }
+            return@LaunchedEffect
+        }
+        val fromReturn = returnSignal != seenReturn
+        seenReturn = returnSignal
+        if (fromReturn) pops.forEach { it.snapTo(0f) }
+        snapshotFlow { liveImeNow }.first { it <= 0f }
+        val start = if (fromReturn) 120L else 0L
+        pops.forEachIndexed { i, a ->
+            launch {
+                delay(start + i * 70L)
+                a.animateTo(1f, tween(380, easing = SoftSettle))
+            }
         }
     }
 
@@ -457,8 +498,8 @@ fun LauncherScreen(
         val liveIme = WindowInsets.ime.getBottom(density).toFloat()
         val imeShowing = liveIme > 0f
         val p = progress.value.coerceIn(0f, 1f)
-        // 4.5 rows when today's screen time shows above them; without it, the results may use
-        // all the space up to the status bar.
+        // 4 rows (and the stack) when today's screen time shows above them; without it, the
+        // results may use all the space up to the status bar.
         val statusBarHeight = WindowInsets.statusBars.getTop(density).toFloat()
         val listHeight = if (screenTime != null || rootHeight == 0f) ListHeight else with(density) {
             (rootHeight - openBottom - statusBarHeight).toDp() - BarBlock - 8.dp
@@ -471,15 +512,10 @@ fun LauncherScreen(
             barInset = homeInset + (OpenInset - homeInset) * p,
             onFieldFocused = { if (!searchOpen) open(CLOSE_MS) },
             sheetModifier = Modifier.graphicsLayer {
-                // Up with the keyboard: while our animation runs, the bar follows it (with the
-                // keyboard height remembered), not the keyboard's live position, which some phones
-                // report out of step and which made the bar jump. Once settled, it follows the
-                // keyboard itself (so a taller suggestion strip still lines up).
-                val lift = when {
-                    progress.isRunning && keyboardHeight > 0f -> progress.value.coerceIn(0f, 1f) * keyboardHeight
-                    searchOpen -> liveIme
-                    else -> 0f
-                }
+                // The bar rides on the keyboard itself: the keyboard can start well after our own
+                // animation, and a bar driven by our animation ran ahead, then dropped back onto
+                // the keyboard (the jump).
+                val lift = liveIme
                 // The rubber band holds the bar back while pulling up.
                 translationY = -band(pullValue()) - (maxOf(navBarHeight, lift) - navBarHeight)
             },
@@ -511,16 +547,8 @@ fun LauncherScreen(
                 .align(Alignment.BottomCenter)
                 .navigationBarsPadding()
                 .padding(start = homeInset, end = homeInset, bottom = BarBlock)
-                .graphicsLayer {
-                    val p = progress.value.coerceIn(0f, 1f)
-                    translationY = -band(pullValue()) * CARDS_LEAD - p * 24.dp.toPx()
-                    // Hidden for as long as the search is open (also while the keyboard follows a
-                    // back swipe down), so they only come back once it is fully closed.
-                    alpha = if (searchOpen) 0f else (1f - p * 1.6f).coerceIn(0f, 1f)
-                    val scale = 1f - p * 0.04f
-                    scaleX = scale
-                    scaleY = scale
-                },
+                .graphicsLayer { translationY = -band(pullValue()) * CARDS_LEAD },
+            pop = { i -> pops[i].value },
         )
     }
 
@@ -565,8 +593,18 @@ private fun BentoCards(
     onWeather: () -> Unit,
     onScreenTime: () -> Unit,
     modifier: Modifier,
+    /** Per card, 0 = hidden, 1 = shown (see the pop-in in [LauncherScreen]). */
+    pop: (Int) -> Float,
 ) {
     val locale = Locale.getDefault()
+    fun Modifier.popIn(i: Int) = graphicsLayer {
+        val a = pop(i)
+        alpha = a.coerceIn(0f, 1f)
+        val scale = 0.97f + 0.03f * a
+        scaleX = scale
+        scaleY = scale
+        translationY = (1f - a) * 6.dp.toPx()
+    }
     Row(modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         BentoCard(
             value = weather?.let { "${it.temperature}${it.unit}" } ?: "–",
@@ -578,7 +616,7 @@ private fun BentoCards(
             icon = weatherIcon(weather),
             enabled = enabled,
             onClick = onWeather,
-            modifier = Modifier.weight(WEATHER_SHARE),
+            modifier = Modifier.weight(WEATHER_SHARE).popIn(0),
         )
         BentoCard(
             value = screenTime?.let(::formatDuration) ?: "–",
@@ -586,7 +624,7 @@ private fun BentoCards(
             icon = R.drawable.ic_hourglass,
             enabled = enabled,
             onClick = onScreenTime,
-            modifier = Modifier.weight(1f - WEATHER_SHARE),
+            modifier = Modifier.weight(1f - WEATHER_SHARE).popIn(1),
         )
     }
 }
@@ -611,7 +649,7 @@ private fun BentoCard(value: String, label: String, icon: Int, enabled: Boolean,
                 Text(
                     value,
                     color = colors.onSurface,
-                    style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Bold),
+                    style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Bold, lineHeight = 32.sp),
                     maxLines = 1,
                     modifier = Modifier.weight(1f),
                 )
@@ -620,7 +658,7 @@ private fun BentoCard(value: String, label: String, icon: Int, enabled: Boolean,
             // Same weight and letter spacing as the search bar's text (bodyLarge), at label size.
             Text(
                 label,
-                style = MaterialTheme.typography.bodyLarge.copy(fontSize = MaterialTheme.typography.labelLarge.fontSize),
+                style = MaterialTheme.typography.bodyLarge.copy(fontSize = MaterialTheme.typography.labelLarge.fontSize, lineHeight = 20.sp),
                 color = colors.onSurfaceVariant,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -718,11 +756,9 @@ private fun SearchContent(
     val focusManager = LocalFocusManager.current
     LaunchedEffect(open) {
         if (open) {
-            // Focusing the field brings the keyboard up by itself. Asking for it a second time
-            // could restart its slide-in (a jump), so only ask if it hasn't started shortly after.
+            // Focusing the field brings the keyboard up by itself. Asking for it again can
+            // restart its slide-in (a jump), so don't.
             focus.requestFocus()
-            delay(150)
-            if (!imeShowing) keyboard?.show()
         }
     }
     // Let go of the field only once the keyboard is fully gone (dropping it earlier made the
@@ -730,8 +766,6 @@ private fun SearchContent(
     LaunchedEffect(open, imeShowing) {
         if (!open && !imeShowing) focusManager.clearFocus()
     }
-    val listState = rememberLazyListState()
-    LaunchedEffect(query) { listState.scrollToItem(0) }
     val density = LocalDensity.current
     val dismissDistance = with(density) { 56.dp.toPx() }
     val colors = MaterialTheme.colorScheme
@@ -783,15 +817,20 @@ private fun SearchContent(
                     .fillMaxWidth()
                     .height(listHeight + BarBlock),
             ) {
-                // Best match at the bottom, right above the search bar. The list runs down behind
-                // the bar, so rows scroll away under it; the top half-row is simply cut off.
-                LazyColumn(
-                    state = listState,
-                    reverseLayout = true,
-                    // Only when there is something to scroll: otherwise the list would swallow the
-                    // swipe down that closes the search (e.g. while it is empty).
-                    userScrollEnabled = open && (listState.canScrollForward || listState.canScrollBackward),
-                    contentPadding = PaddingValues(top = ListTopPadding, bottom = BarBlock - BarGap),
+                // Best match at the bottom, right above the search bar. Rows that don't fit fold
+                // into a stack of icons at the top; dragging down brings them out one by one. The
+                // rows run down behind the bar.
+                StackedResults(
+                    open = open,
+                    query = query,
+                    results = results,
+                    engine = engine,
+                    rowsBottom = listHeight,
+                    cachedIcon = cachedIcon,
+                    loadIcon = loadIcon,
+                    onLaunch = onLaunch,
+                    onAppInfo = onAppInfo,
+                    onSearchWeb = onSearchWeb,
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(listHeight + BarBlock - BarGap)
@@ -819,39 +858,6 @@ private fun SearchContent(
                                 blendMode = BlendMode.Clear,
                             )
                         },
-                ) {
-                    itemsIndexed(results, key = { _, app -> app.key }) { index, app ->
-                        AppRow(
-                            app = app,
-                            isDefault = index == 0,
-                            cachedIcon = cachedIcon,
-                            loadIcon = loadIcon,
-                            onClick = { onLaunch(app) },
-                            onLongClick = { onAppInfo(app) },
-                        )
-                    }
-                    // Last item, so it sits above the apps: search the web for what was typed.
-                    // It is the highlighted (Enter) row only when no app matches.
-                    if (query.isNotBlank()) {
-                        item(key = "web") {
-                            WebSearchRow(
-                                query = query.trim(),
-                                engine = engine,
-                                isDefault = results.isEmpty(),
-                                onClick = onSearchWeb,
-                            )
-                        }
-                    }
-                }
-                // A thin line along the top while rows are hidden above (scroll up for them).
-                val moreAbove = open && listState.canScrollForward
-                val dividerAlpha by animateFloatAsState(if (moreAbove) 1f else 0f, tween(150), label = "divider")
-                HorizontalDivider(
-                    color = colors.outlineVariant,
-                    modifier = Modifier
-                        .align(Alignment.TopCenter)
-                        .padding(horizontal = 24.dp)
-                        .graphicsLayer { alpha = dividerAlpha },
                 )
                 SearchField(
                     query = query,
@@ -871,6 +877,201 @@ private fun SearchContent(
             // Above the navigation bar; the lift above the keyboard is a translation (see sheetModifier).
             Spacer(Modifier.windowInsetsBottomHeight(WindowInsets.navigationBars))
         }
+    }
+}
+
+/**
+ * The results, best match at the bottom. Rows above the visible ones fold into a stack of their
+ * icons at the top, with "N more" beside it. Dragging down moves rows out of the stack one by
+ * one (each grows back into a full row); dragging up tucks them in again. Tapping the stack, or
+ * a folded row, unfolds everything.
+ */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun StackedResults(
+    open: Boolean,
+    query: String,
+    results: List<AppEntry>,
+    engine: SearchEngine?,
+    rowsBottom: Dp,
+    cachedIcon: (AppEntry) -> ImageBitmap?,
+    loadIcon: suspend (AppEntry, Int) -> ImageBitmap?,
+    onLaunch: (AppEntry) -> Unit,
+    onAppInfo: (AppEntry) -> Unit,
+    onSearchWeb: () -> Unit,
+    modifier: Modifier,
+) {
+    val density = LocalDensity.current
+    val scope = rememberCoroutineScope()
+    val colors = MaterialTheme.colorScheme
+    val showWeb = query.isNotBlank()
+    val count = results.size + if (showWeb) 1 else 0
+
+    val rowPx = with(density) { RowHeight.toPx() }
+    val stackPx = with(density) { StackHeight.toPx() }
+    val rowsBottomPx = with(density) { rowsBottom.toPx() }
+    val visibleRows = ((rowsBottom - StackHeight) / RowHeight).toInt().coerceAtLeast(1)
+    val maxScroll = maxOf(0f, (count - visibleRows) * rowPx)
+
+    // How far the rows have been pulled down (px), 0 = everything that doesn't fit is folded.
+    var scroll by remember { mutableFloatStateOf(0f) }
+    LaunchedEffect(query) { scroll = 0f }
+    val currentMax by rememberUpdatedState(maxScroll)
+    fun s() = scroll.coerceIn(0f, currentMax)
+
+    /** 1 = a full row, 0 = folded into the stack. */
+    fun unfolded(i: Int): Float {
+        val slotTop = rowsBottomPx - rowPx * (i + 1) + s()
+        return ((slotTop - (stackPx - rowPx)) / rowPx).coerceIn(0f, 1f)
+    }
+    fun firstFolded(): Int = (0 until count).firstOrNull { unfolded(it) < 1f } ?: count
+    val folded by remember(count) { derivedStateOf { count - firstFolded() } }
+
+    val drag = rememberDraggableState { delta -> scroll = (s() + delta).coerceIn(0f, currentMax) }
+    fun unfoldAll() {
+        scope.launch {
+            animate(s(), currentMax, animationSpec = tween(320, easing = Emphasized)) { v, _ -> scroll = v }
+        }
+    }
+
+    Box(
+        modifier.draggable(
+            state = drag,
+            orientation = Orientation.Vertical,
+            // Only when something is folded: otherwise the swipe down closes the search.
+            enabled = open && maxScroll > 0f,
+        ),
+    ) {
+        for (i in 0 until count) {
+            val isWeb = i == results.size
+            val app = if (isWeb) null else results[i]
+            key(app?.key ?: "web") {
+                StackRow(
+                    label = if (app != null) app.label else stringResource(
+                        R.string.search_web,
+                        engine?.label ?: stringResource(R.string.the_web),
+                        query.trim(),
+                    ),
+                    // The top match is highlighted (Enter opens it); the web row only when no app matches.
+                    isDefault = i == 0,
+                    unfolded = { unfolded(i) },
+                    stackIndex = { (i - firstFolded()).coerceAtLeast(0) },
+                    top = {
+                        val t = unfolded(i)
+                        val stackTop = (stackPx - with(density) { 56.dp.toPx() }) / 2f
+                        val rowTop = rowsBottomPx - rowPx * (i + 1) + s() + with(density) { 2.dp.toPx() }
+                        stackTop + (rowTop - stackTop) * t
+                    },
+                    onClick = {
+                        when {
+                            unfolded(i) < 1f -> unfoldAll()
+                            app != null -> onLaunch(app)
+                            else -> onSearchWeb()
+                        }
+                    },
+                    onLongClick = { if (app != null && unfolded(i) >= 1f) onAppInfo(app) },
+                    modifier = Modifier.zIndex((count - i).toFloat()),
+                ) {
+                    if (app != null) {
+                        val iconPx = with(density) { IconSize.roundToPx() }
+                        val icon by produceState(cachedIcon(app), app.key) {
+                            if (value == null) value = loadIcon(app, iconPx)
+                        }
+                        icon?.let { Image(it, contentDescription = null, modifier = Modifier.size(IconSize)) }
+                    } else {
+                        Box(
+                            Modifier
+                                .size(IconSize)
+                                .background(colors.surfaceContainerHigh, CircleShape),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(painterResource(R.drawable.ic_web), contentDescription = null, tint = colors.onSurface)
+                        }
+                    }
+                }
+            }
+        }
+        // "7 more", next to the stacked icons.
+        Text(
+            stringResource(R.string.more_results, folded),
+            style = MaterialTheme.typography.bodyLarge.copy(fontSize = MaterialTheme.typography.labelLarge.fontSize),
+            color = colors.onSurfaceVariant,
+            modifier = Modifier
+                .zIndex(count + 1f)
+                .height(StackHeight)
+                .wrapContentHeight(Alignment.CenterVertically)
+                .graphicsLayer {
+                    val shown = minOf(folded, STACK_ICONS)
+                    alpha = if (folded > 0) 1f else 0f
+                    translationX = (12.dp + IconInset + 28.dp + StackIconStep * (shown - 1).coerceAtLeast(0) + 10.dp).toPx()
+                },
+        )
+    }
+}
+
+/**
+ * A result row that can fold into the stack: [unfolded] runs from 0 (only its icon shows, small,
+ * in the stack at position [stackIndex]) to 1 (a full row at [top]).
+ */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun StackRow(
+    label: String,
+    isDefault: Boolean,
+    unfolded: () -> Float,
+    stackIndex: () -> Int,
+    top: () -> Float,
+    onClick: () -> Unit,
+    onLongClick: () -> Unit,
+    modifier: Modifier,
+    icon: @Composable () -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    val ring = colors.surface
+    Row(
+        modifier
+            .graphicsLayer {
+                translationY = top()
+                // Beyond the first few, folded rows are not drawn (they stay in the count).
+                alpha = if (unfolded() > 0f || stackIndex() < STACK_ICONS) 1f else 0f
+            }
+            .padding(horizontal = OpenInset, vertical = 0.dp)
+            .fillMaxWidth()
+            .height(IconSize + IconInset * 2)
+            .clip(CircleShape)
+            .drawBehind {
+                if (isDefault) drawRect(colors.secondaryContainer, alpha = unfolded())
+            }
+            .combinedClickable(onClick = onClick, onLongClick = onLongClick)
+            .padding(start = IconInset, end = 16.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            Modifier
+                .size(IconSize)
+                .graphicsLayer {
+                    val t = unfolded()
+                    // Folded: 28dp, shifted into its place in the stack.
+                    val k = stackIndex().coerceAtMost(STACK_ICONS - 1)
+                    val scale = 0.7f + 0.3f * t
+                    scaleX = scale
+                    scaleY = scale
+                    translationX = (StackIconStep * k - 6.dp).toPx() * (1f - t)
+                }
+                .drawBehind {
+                    // A ring in the background colour separates the stacked icons.
+                    drawCircle(ring, radius = size.minDimension / 2f + 3.dp.toPx(), alpha = 1f - unfolded())
+                },
+        ) { icon() }
+        Spacer(Modifier.width(16.dp))
+        Text(
+            label,
+            style = MaterialTheme.typography.bodyLarge,
+            color = if (isDefault) colors.onSecondaryContainer else colors.onSurface,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.graphicsLayer { val t = unfolded(); alpha = t * t },
+        )
     }
 }
 
