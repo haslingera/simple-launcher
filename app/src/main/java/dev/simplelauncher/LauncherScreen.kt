@@ -957,24 +957,24 @@ private fun BentoCard(value: String, label: String, icon: Int, enabled: Boolean,
             Modifier.fillMaxSize().padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 16.dp),
             verticalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterVertically),
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    value,
-                    color = colors.onSurface,
-                    style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Bold, lineHeight = 32.sp),
-                    maxLines = 1,
-                    modifier = Modifier.weight(1f),
-                )
-                Icon(painterResource(icon), contentDescription = null, tint = colors.onSurfaceVariant, modifier = Modifier.size(24.dp))
-            }
-            // Same weight and letter spacing as the search bar's text (bodyLarge), at label size.
             Text(
-                label,
-                style = MaterialTheme.typography.bodyLarge.copy(fontSize = MaterialTheme.typography.labelLarge.fontSize, lineHeight = 20.sp),
-                color = colors.onSurfaceVariant,
+                value,
+                color = colors.onSurface,
+                style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Bold, lineHeight = 32.sp),
                 maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
             )
+            // The icon leads the label, at the label's size and weight (Material Symbols, weight 400).
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Icon(painterResource(icon), contentDescription = null, tint = colors.onSurfaceVariant, modifier = Modifier.size(18.dp))
+                // Same weight and letter spacing as the search bar's text (bodyLarge), at label size.
+                Text(
+                    label,
+                    style = MaterialTheme.typography.bodyLarge.copy(fontSize = MaterialTheme.typography.labelLarge.fontSize, lineHeight = 20.sp),
+                    color = colors.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
         }
     }
 }
