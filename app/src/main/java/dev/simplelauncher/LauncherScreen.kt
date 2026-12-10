@@ -128,6 +128,11 @@ import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.animation.core.animate
 import kotlinx.coroutines.flow.first
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.animation.core.AnimationState
+import androidx.compose.animation.core.animateDecay
+import androidx.compose.animation.rememberSplineBasedDecay
+import androidx.compose.ui.graphics.TransformOrigin
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.time.LocalDateTime
@@ -323,39 +328,52 @@ fun LauncherScreen(
     val liveImeNow by rememberUpdatedState(WindowInsets.ime.getBottom(density).toFloat())
     LaunchedEffect(searchOpen) {
         if (!searchOpen) return@LaunchedEffect
-        var shown = false
+        // The keyboard's real height once up (the announced target can differ slightly, which
+        // made the background snap to ~90% right at the end of opening).
+        var peak = 0f
         snapshotFlow { liveImeNow }.collect { live ->
-            val full = keyboardHeight
-            if (full <= 0f || launching) return@collect
-            if (!shown) {
-                // Wait until the keyboard is fully up before following it.
-                if (live >= full * 0.95f) shown = true
-                return@collect
+            if (launching) return@collect
+            if (live > peak) peak = live
+            if (peak <= 0f || progress.isRunning) return@collect
+            when {
+                // Up (or back up after a cancelled back swipe): fully shown.
+                live >= peak * 0.98f -> if (progress.value != 1f) progress.snapTo(1f)
+                // Going down: follow it, and close once it is gone.
+                else -> {
+                    progress.snapTo((live / peak).coerceIn(0f, 1f))
+                    if (live <= 0f) close(animate = false)
+                }
             }
-            if (progress.isRunning) return@collect
-            progress.snapTo((live / full).coerceIn(0f, 1f))
-            if (live <= 0f) close(animate = false)
         }
     }
 
     // The cards: they drop away when the search opens, and pop in one after the other once it is
     // fully closed (keyboard down), or shortly after the home screen comes back into view.
     val pops = remember { List(2) { Animatable(0f) } }
+    // Fades the cards out when the search opens; back to 1 when they pop in.
+    val cardsVisible = remember { Animatable(0f) }
     var seenReturn by remember { mutableIntStateOf(returnSignal) }
     LaunchedEffect(searchOpen, returnSignal) {
         if (searchOpen) {
-            pops.forEach { launch { it.animateTo(0f, tween(120)) } }
+            cardsVisible.animateTo(0f, tween(120))
             return@LaunchedEffect
         }
         val fromReturn = returnSignal != seenReturn
         seenReturn = returnSignal
-        if (fromReturn) pops.forEach { it.snapTo(0f) }
-        snapshotFlow { liveImeNow }.first { it <= 0f }
-        val start = if (fromReturn) 120L else 0L
+        if (fromReturn) {
+            cardsVisible.snapTo(0f)
+            pops.forEach { it.snapTo(0f) }
+        }
+        // Closing: start as the keyboard is nearly down, not only once it is gone.
+        snapshotFlow { liveImeNow }.first { it <= keyboardHeight * 0.3f }
+        if (fromReturn) delay(80)
+        if (cardsVisible.value < 1f) pops.forEach { it.snapTo(0f) }
+        cardsVisible.snapTo(1f)
+        // Staggered: the second starts while the first is still settling.
         pops.forEachIndexed { i, a ->
             launch {
-                delay(start + i * 70L)
-                a.animateTo(1f, tween(380, easing = SoftSettle))
+                delay(i * 40L)
+                a.animateTo(1f, tween(360, easing = SoftSettle))
             }
         }
     }
@@ -549,6 +567,7 @@ fun LauncherScreen(
                 .padding(start = homeInset, end = homeInset, bottom = BarBlock)
                 .graphicsLayer { translationY = -band(pullValue()) * CARDS_LEAD },
             pop = { i -> pops[i].value },
+            visible = { cardsVisible.value },
         )
     }
 
@@ -595,11 +614,14 @@ private fun BentoCards(
     modifier: Modifier,
     /** Per card, 0 = hidden, 1 = shown (see the pop-in in [LauncherScreen]). */
     pop: (Int) -> Float,
+    /** 0 = hidden (search open), 1 = shown. */
+    visible: () -> Float,
 ) {
     val locale = Locale.getDefault()
     fun Modifier.popIn(i: Int) = graphicsLayer {
         val a = pop(i)
-        alpha = a.coerceIn(0f, 1f)
+        // A gentle pop: from 70% opacity, not from nothing.
+        alpha = visible() * (0.7f + 0.3f * a.coerceIn(0f, 1f))
         val scale = 0.97f + 0.03f * a
         scaleX = scale
         scaleY = scale
@@ -883,10 +905,11 @@ private fun SearchContent(
 /**
  * The results, best match at the bottom. Rows above the visible ones fold into a stack of their
  * icons at the top, with "N more" beside it. Dragging down moves rows out of the stack one by
- * one (each grows back into a full row); dragging up tucks them in again. Tapping the stack, or
- * a folded row, unfolds everything.
+ * one: the stacked icons slide right, the front one grows into a full row and the next one slides
+ * in from the left. With a single folded row left, it shows small with its name instead of
+ * "1 more", and grows into place. Flings carry on and settle on a row. Tapping the stack, or a
+ * folded row, unfolds everything.
  */
-@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun StackedResults(
     open: Boolean,
@@ -915,24 +938,54 @@ private fun StackedResults(
 
     // How far the rows have been pulled down (px), 0 = everything that doesn't fit is folded.
     var scroll by remember { mutableFloatStateOf(0f) }
-    LaunchedEffect(query) { scroll = 0f }
+    var motion by remember { mutableStateOf<Job?>(null) }
+    LaunchedEffect(query) {
+        motion?.cancel()
+        scroll = 0f
+    }
     val currentMax by rememberUpdatedState(maxScroll)
+    val currentCount by rememberUpdatedState(count)
     fun s() = scroll.coerceIn(0f, currentMax)
 
-    /** 1 = a full row, 0 = folded into the stack. */
-    fun unfolded(i: Int): Float {
+    /** How far row [i] is beyond the stack's edge, in rows: < 0 out (a row), >= 0 folded. */
+    fun depth(i: Int): Float {
         val slotTop = rowsBottomPx - rowPx * (i + 1) + s()
-        return ((slotTop - (stackPx - rowPx)) / rowPx).coerceIn(0f, 1f)
+        return ((stackPx - rowPx) - slotTop) / rowPx
     }
-    fun firstFolded(): Int = (0 until count).firstOrNull { unfolded(it) < 1f } ?: count
-    val folded by remember(count) { derivedStateOf { count - firstFolded() } }
+    /** 1 = a full row, 0 = folded into the stack. */
+    fun unfolded(i: Int) = (-depth(i)).coerceIn(0f, 1f)
+    fun foldedCount() = (0 until currentCount).count { unfolded(it) < 1f }
+    /** 1 when the last row is the only folded one left (shows its name instead of "1 more"). */
+    fun solo(): Float {
+        val n = currentCount
+        if (n < 2 || unfolded(n - 1) >= 1f) return 0f
+        return unfolded(n - 2)
+    }
+    val folded by remember { derivedStateOf { foldedCount() } }
 
-    val drag = rememberDraggableState { delta -> scroll = (s() + delta).coerceIn(0f, currentMax) }
+    val decay = rememberSplineBasedDecay<Float>()
+    /** After a release or fling: settle exactly on a row. */
+    suspend fun settle() {
+        val target = (Math.round(s() / rowPx) * rowPx).coerceIn(0f, currentMax)
+        animate(s(), target, animationSpec = tween(200, easing = Emphasized)) { v, _ -> scroll = v }
+    }
+    fun fling(velocity: Float) {
+        motion?.cancel()
+        motion = scope.launch {
+            AnimationState(s(), velocity).animateDecay(decay) {
+                scroll = value.coerceIn(0f, currentMax)
+                if (value < 0f || value > currentMax) cancelAnimation()
+            }
+            settle()
+        }
+    }
     fun unfoldAll() {
-        scope.launch {
+        motion?.cancel()
+        motion = scope.launch {
             animate(s(), currentMax, animationSpec = tween(320, easing = Emphasized)) { v, _ -> scroll = v }
         }
     }
+    val drag = rememberDraggableState { delta -> scroll = (s() + delta).coerceIn(0f, currentMax) }
 
     Box(
         modifier.draggable(
@@ -940,6 +993,8 @@ private fun StackedResults(
             orientation = Orientation.Vertical,
             // Only when something is folded: otherwise the swipe down closes the search.
             enabled = open && maxScroll > 0f,
+            onDragStarted = { motion?.cancel() },
+            onDragStopped = { velocity -> fling(velocity) },
         ),
     ) {
         for (i in 0 until count) {
@@ -955,7 +1010,8 @@ private fun StackedResults(
                     // The top match is highlighted (Enter opens it); the web row only when no app matches.
                     isDefault = i == 0,
                     unfolded = { unfolded(i) },
-                    stackIndex = { (i - firstFolded()).coerceAtLeast(0) },
+                    depth = { depth(i) },
+                    solo = { if (i == currentCount - 1) solo() else 0f },
                     top = {
                         val t = unfolded(i)
                         val stackTop = (stackPx - with(density) { 56.dp.toPx() }) / 2f
@@ -991,7 +1047,7 @@ private fun StackedResults(
                 }
             }
         }
-        // "7 more", next to the stacked icons.
+        // "7 more", right of the stacked icons; it gives way to the last row's own name.
         Text(
             stringResource(R.string.more_results, folded),
             style = MaterialTheme.typography.bodyLarge.copy(fontSize = MaterialTheme.typography.labelLarge.fontSize),
@@ -1001,17 +1057,18 @@ private fun StackedResults(
                 .height(StackHeight)
                 .wrapContentHeight(Alignment.CenterVertically)
                 .graphicsLayer {
-                    val shown = minOf(folded, STACK_ICONS)
-                    alpha = if (folded > 0) 1f else 0f
-                    translationX = (12.dp + IconInset + 28.dp + StackIconStep * (shown - 1).coerceAtLeast(0) + 10.dp).toPx()
+                    alpha = if (folded > 0) (1f - solo() * 2f).coerceIn(0f, 1f) else 0f
+                    translationX = (OpenInset + IconInset + StackIconStep * (STACK_ICONS - 1) + 28.dp + 10.dp).toPx()
                 },
         )
     }
 }
 
 /**
- * A result row that can fold into the stack: [unfolded] runs from 0 (only its icon shows, small,
- * in the stack at position [stackIndex]) to 1 (a full row at [top]).
+ * A result row that can fold into the stack. [unfolded] runs from 0 (only its icon shows, small,
+ * in the stack) to 1 (a full row at [top]); [depth] is its place in the stack (0 = front, at the
+ * right; the next ones to the left). [solo] is 1 for the last folded row once it is alone: it
+ * then shows small with its name.
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -1019,7 +1076,8 @@ private fun StackRow(
     label: String,
     isDefault: Boolean,
     unfolded: () -> Float,
-    stackIndex: () -> Int,
+    depth: () -> Float,
+    solo: () -> Float,
     top: () -> Float,
     onClick: () -> Unit,
     onLongClick: () -> Unit,
@@ -1028,12 +1086,27 @@ private fun StackRow(
 ) {
     val colors = MaterialTheme.colorScheme
     val ring = colors.surface
+    // Folded scale of the icon (40dp -> 28dp).
+    val small = 0.7f
     Row(
         modifier
             .graphicsLayer {
+                val t = unfolded()
+                val alone = solo()
                 translationY = top()
-                // Beyond the first few, folded rows are not drawn (they stay in the count).
-                alpha = if (unfolded() > 0f || stackIndex() < STACK_ICONS) 1f else 0f
+                // Alone: the whole row, small, grows into place.
+                val rowScale = 1f - (1f - (small + (1f - small) * t)) * alone
+                scaleX = rowScale
+                scaleY = rowScale
+                transformOrigin = TransformOrigin(0f, 0.5f)
+                // In the stack: the front icon at the right, others to its left; one more fades
+                // in from the left as the front one leaves. Further ones are not drawn.
+                val d = depth()
+                alpha = when {
+                    t > 0f || alone > 0f -> 1f
+                    d < STACK_ICONS - 1 -> 1f
+                    else -> (STACK_ICONS - d).coerceIn(0f, 1f)
+                }
             }
             .padding(horizontal = OpenInset, vertical = 0.dp)
             .fillMaxWidth()
@@ -1051,16 +1124,19 @@ private fun StackRow(
                 .size(IconSize)
                 .graphicsLayer {
                     val t = unfolded()
-                    // Folded: 28dp, shifted into its place in the stack.
-                    val k = stackIndex().coerceAtMost(STACK_ICONS - 1)
-                    val scale = 0.7f + 0.3f * t
+                    val alone = solo()
+                    val scale = (small + (1f - small) * t) * (1f - alone) + alone
                     scaleX = scale
                     scaleY = scale
-                    translationX = (StackIconStep * k - 6.dp).toPx() * (1f - t)
+                    // Stack slot: the front (depth 0) at the right end; deeper ones to the left.
+                    val d = depth().coerceIn(0f, STACK_ICONS.toFloat())
+                    val slot = (STACK_ICONS - 1 - d).coerceAtLeast(-1f)
+                    val stackX = (StackIconStep * slot - 6.dp).toPx()
+                    translationX = stackX * (1f - t) * (1f - alone)
                 }
                 .drawBehind {
                     // A ring in the background colour separates the stacked icons.
-                    drawCircle(ring, radius = size.minDimension / 2f + 3.dp.toPx(), alpha = 1f - unfolded())
+                    drawCircle(ring, radius = size.minDimension / 2f + 3.dp.toPx(), alpha = (1f - unfolded()) * (1f - solo()))
                 },
         ) { icon() }
         Spacer(Modifier.width(16.dp))
@@ -1070,7 +1146,12 @@ private fun StackRow(
             color = if (isDefault) colors.onSecondaryContainer else colors.onSurface,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.graphicsLayer { val t = unfolded(); alpha = t * t },
+            // The name comes in late, once the row is nearly out of the stack (so it never runs
+            // into "N more"), or straight away for the last row on its own.
+            modifier = Modifier.graphicsLayer {
+                val late = ((unfolded() - 0.6f) / 0.4f).coerceIn(0f, 1f)
+                alpha = maxOf(late * late, solo())
+            },
         )
     }
 }

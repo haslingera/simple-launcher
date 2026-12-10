@@ -31,34 +31,68 @@ class ScreenTime(private val context: Context) {
         return mode == AppOpsManager.MODE_ALLOWED
     }
 
-    /** Milliseconds in the foreground today, or null without usage access. */
+    /**
+     * Milliseconds in the foreground today, or null without usage access. Counted like Digital
+     * Wellbeing: from midnight (an app already open at midnight counts from then), per app while
+     * any of its activities is in front, not while the screen is off or locked, and not for
+     * home screens (this launcher or any other) or the system UI.
+     */
     fun todayMillis(): Long? {
         if (!hasAccess()) return null
         val usm = context.getSystemService(UsageStatsManager::class.java) ?: return null
         val now = System.currentTimeMillis()
         val midnight = LocalDate.now().atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli()
-        val events = usm.queryEvents(midnight, now)
+        // Start a few hours early, so apps opened before midnight and still open are seen.
+        val events = usm.queryEvents(midnight - 6 * 60 * 60 * 1000L, now)
         val event = UsageEvents.Event()
-        val openSince = HashMap<String, Long>()
+        val ignored = homePackages() + setOf(context.packageName, "com.android.systemui")
+
+        // Per app: which of its activities are in front, and since when the app has been.
+        val inFront = HashMap<String, MutableSet<String>>()
+        val since = HashMap<String, Long>()
         var total = 0L
+        fun add(from: Long, to: Long) {
+            val start = maxOf(from, midnight)
+            if (to > start) total += to - start
+        }
         fun closeAll(at: Long) {
-            openSince.values.forEach { total += at - it }
-            openSince.clear()
+            since.values.forEach { add(it, at) }
+            since.clear()
+            inFront.clear()
         }
         while (events.hasNextEvent()) {
             events.getNextEvent(event)
             val pkg = event.packageName ?: continue
+            val activity = event.className ?: ""
             when (event.eventType) {
-                UsageEvents.Event.ACTIVITY_RESUMED ->
-                    if (pkg != context.packageName) openSince.putIfAbsent(pkg, event.timeStamp)
-                UsageEvents.Event.ACTIVITY_PAUSED, UsageEvents.Event.ACTIVITY_STOPPED ->
-                    openSince.remove(pkg)?.let { total += event.timeStamp - it }
+                UsageEvents.Event.ACTIVITY_RESUMED -> {
+                    if (pkg in ignored) continue
+                    val set = inFront.getOrPut(pkg) { mutableSetOf() }
+                    if (set.isEmpty()) since[pkg] = event.timeStamp
+                    set += activity
+                }
+                UsageEvents.Event.ACTIVITY_PAUSED, UsageEvents.Event.ACTIVITY_STOPPED -> {
+                    val set = inFront[pkg] ?: continue
+                    set -= activity
+                    if (set.isEmpty()) {
+                        inFront.remove(pkg)
+                        since.remove(pkg)?.let { add(it, event.timeStamp) }
+                    }
+                }
                 UsageEvents.Event.SCREEN_NON_INTERACTIVE, UsageEvents.Event.KEYGUARD_SHOWN ->
                     closeAll(event.timeStamp)
             }
         }
         closeAll(now)
         return total
+    }
+
+    /** Every installed home screen app (none of them counts as screen time). */
+    private fun homePackages(): Set<String> {
+        val home = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
+        return runCatching {
+            context.packageManager.queryIntentActivities(home, 0).map { it.activityInfo.packageName }.toSet()
+        }.getOrDefault(emptySet())
     }
 
     /** The system page where the user allows usage access for this app. */
