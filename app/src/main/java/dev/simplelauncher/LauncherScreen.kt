@@ -186,8 +186,8 @@ private val ShadeArmDistance = 96.dp
 
 /** The bar's spring when opening and closing: a little overshoot past its spot, settling
  *  softly (damping for ~4% overshoot; ~600 ms in all, as in the mock-up). */
-/** The dip below home at the end of closing: soft, so it reads as an overshoot. */
-private val DipSpring = spring<Float>(dampingRatio = 0.6f, stiffness = 180f)
+/** Closing's last stretch: takes over from the keyboard at its speed and dips about 4-5% past home. */
+private val DipSpring = spring<Float>(dampingRatio = 0.47f, stiffness = 700f)
 private val BarSpring = spring<Float>(dampingRatio = 0.72f, stiffness = 516f)
 
 /** Coming out of the search, the cards fade in over this last share of the keyboard's way down (from halfway). */
@@ -335,6 +335,9 @@ fun LauncherScreen(
     var closeBounce by remember { mutableStateOf(false) }
     // Closing: the bar stays on the keyboard until the spring takes over at the bottom.
     var barHandedOff by remember { mutableStateOf(true) }
+    val shownLift = remember { FloatArray(1) }
+    // The keyboard's speed when a back swipe hands the close over (px/s, negative = down).
+    var closeVelocity by remember { mutableFloatStateOf(0f) }
     var keyboardHeight by remember { mutableFloatStateOf(0f) }
     if (restingKeyboard > 0f) keyboardHeight = restingKeyboard
     else if (imeTargetBottom > 0) keyboardHeight = imeTargetBottom.toFloat()
@@ -346,7 +349,11 @@ fun LauncherScreen(
 
     fun open(durationMs: Int) {
         // The bar springs up to its spot on the keyboard (once the keyboard's height is known).
-        if (restingKeyboard > 0f) scope.launch { barSpring.animateTo(maxOf(navBarHeight, restingKeyboard) - navBarHeight, BarSpring) }
+        if (restingKeyboard > 0f) scope.launch {
+            // Start from where the bar is on screen (reopening mid-close must not jump).
+            barSpring.snapTo(shownLift[0])
+            barSpring.animateTo(maxOf(navBarHeight, restingKeyboard) - navBarHeight, BarSpring)
+        }
         searchOpen = true
         keyboardLeaving = false
         closingWithKeyboard = false
@@ -441,7 +448,14 @@ fun LauncherScreen(
         // right after opening (a visible colour flicker). So only a height the keyboard has come
         // to rest at counts.
         var settled = 0f
+        var lastLive = -1f
+        var lastNanos = 0L
+        var speed = 0f
         snapshotFlow { liveImeNow to imeTargetNow }.collect { (live, target) ->
+            val now = System.nanoTime()
+            if (lastLive >= 0f && now > lastNanos && live < lastLive) speed = (live - lastLive) / ((now - lastNanos) / 1e9f)
+            lastLive = live
+            lastNanos = now
             if (launching) return@collect
             if (target > 0f && kotlin.math.abs(live - target) < 2f) settled = live
             if (settled <= 0f || progress.isRunning) return@collect
@@ -453,7 +467,12 @@ fun LauncherScreen(
             } else {
                 // Going down: follow it, and close once it is gone.
                 progress.snapTo((live / settled).coerceIn(0f, 1f))
-                if (live <= 0f) close(animate = false, bounce = true)
+                // Nearly down: close now, so the bar's spring carries on at the keyboard's speed
+                // (waiting for the keyboard to be gone made the bounce start after a stop).
+                if (live <= settled * 0.2f) {
+                    closeVelocity = speed
+                    close(bounce = true)
+                }
             }
         }
     }
@@ -471,26 +490,38 @@ fun LauncherScreen(
         }
         val full = maxOf(navBarHeight, resting) - navBarHeight
         fun raise() = maxOf(navBarHeight, minOf(liveImeNow, resting)) - navBarHeight
-        // Ride the keyboard all the way down, measuring its speed.
+        // Ride the keyboard down, measuring its speed. Near the bottom, the spring takes over
+        // at that speed, so the motion carries straight on into the dip, without a stop.
+        // Closed again before the keyboard had caught up with the bar (quick open and close):
+        // spring down from where the bar is, instead of dropping it onto the keyboard.
+        val shown = shownLift[0]
+        if (raise() < shown - 4f) {
+            barSpring.snapTo(shown)
+            barHandedOff = true
+            closeVelocity = 0f
+            barSpring.animateTo(0f, DipSpring)
+            return@LaunchedEffect
+        }
         var last = raise()
         var lastT = withFrameNanos { it }
         val start = lastT
         var vel = 0f
-        while (last > 0f && lastT - start < 800_000_000L) {
+        barSpring.snapTo(last)
+        while (last > full * 0.2f && lastT - start < 800_000_000L) {
             val t = withFrameNanos { it }
             if (searchOpen) return@LaunchedEffect
             val r = raise()
             val dt = (t - lastT) / 1e9f
-            if (dt > 0f) vel = (r - last) / dt
+            if (dt > 0f && r < last) vel = (r - last) / dt
             last = r
             lastT = t
+            barSpring.snapTo(r)
         }
         if (searchOpen) return@LaunchedEffect
-        // Then carry on past home and settle back. The dip is kept close to the mock-up's
-        // (about 5% of the keyboard's height), however fast the keyboard was at the end.
-        barSpring.snapTo(0f)
+        if (vel == 0f) vel = closeVelocity
+        closeVelocity = 0f
         barHandedOff = true
-        barSpring.animateTo(0f, DipSpring, initialVelocity = vel.coerceIn(-1.6f * full, -1.15f * full))
+        barSpring.animateTo(0f, DipSpring, initialVelocity = vel.coerceIn(-4f * full, -1f * full))
     }
 
     // The cards: they fade away when the search opens. Coming out of the search they ride down
@@ -676,19 +707,22 @@ fun LauncherScreen(
         // How far the bar is raised above home (px; below 0 = overshooting below home).
         // It follows its own spring, never below the keyboard's top while the keyboard is up,
         // and the keyboard alone while a back swipe takes the keyboard down.
-        fun ownLift(): Float {
+        fun liftNow(): Float {
             val ownIme = if (searchOpen || closingWithKeyboard) liveIme else 0f
             val kb = if (restingKeyboard > 0f) minOf(ownIme, restingKeyboard) else ownIme
             val kbRaise = maxOf(navBarHeight, kb) - navBarHeight
             val s = barSpring.value
             return when {
                 restingKeyboard <= 0f || (searchOpen && keyboardLeaving) -> kbRaise
-                // Closing, before the spring takes over: on the keyboard.
+                // Closing, before the spring takes over: on the keyboard. After: the spring alone
+                // (it may slip just behind the last sliver of the keyboard).
                 !searchOpen && !barHandedOff -> kbRaise
+                !searchOpen -> s
                 kbRaise <= 0f -> s
                 else -> maxOf(s, kbRaise)
             }
         }
+        fun ownLift(): Float = liftNow().also { shownLift[0] = it }
         val p = progress.value.coerceIn(0f, 1f)
         // 4 rows (and the stack) when today's screen time shows above them; without it, the
         // results may use all the space up to the status bar.
