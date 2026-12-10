@@ -96,6 +96,14 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onInterceptKeyBeforeSoftKeyboard
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.ui.platform.LocalViewConfiguration
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
@@ -136,6 +144,8 @@ import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.animation.core.animate
 import kotlinx.coroutines.flow.first
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
+import android.os.SystemClock
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.animation.core.AnimationState
 import androidx.compose.animation.core.animateDecay
@@ -189,6 +199,8 @@ private val ShadeArmDistance = 96.dp
 /** Closing's last stretch: takes over from the keyboard at its speed and dips about 4-5% past home. */
 private val DipSpring = spring<Float>(dampingRatio = 0.47f, stiffness = 700f)
 private val BarSpring = spring<Float>(dampingRatio = 0.72f, stiffness = 516f)
+/** Taps outside the results this soon after opening don't close the search (a double tap on the bar). */
+private const val DOUBLE_TAP_MS = 400L
 
 /** Coming out of the search, the cards fade in over this last share of the keyboard's way down (from halfway). */
 private const val CARDS_FADE_IN = 0.5f
@@ -294,6 +306,11 @@ fun LauncherScreen(
     // The keyboard is on its way down (back, swipe down) while the search is still open: the
     // search only closes once the keyboard is gone, but the cards start popping in on the way.
     var keyboardLeaving by remember { mutableStateOf(false) }
+    // Bumped by open(): the field takes focus and asks for the keyboard (see SearchContent).
+    var openSignal by remember { mutableIntStateOf(0) }
+    // When the search last opened: a tap right after is the second tap of a double tap on the
+    // bar (which has moved up by then), not a tap to close.
+    var openedAt by remember { mutableLongStateOf(0L) }
     var goalPickerOpen by remember { mutableStateOf(false) }
 
     // The engine picker: null = hidden, "" = opened from the home screen, else a search to run
@@ -348,6 +365,10 @@ fun LauncherScreen(
     val homeInset = BarGap + with(density) { navBarHeight.toDp() }
 
     fun open(durationMs: Int) {
+        // Already open (e.g. the tap that focused the field after the bar's own tap opened it).
+        if (searchOpen && !keyboardLeaving) return
+        openSignal++
+        openedAt = SystemClock.uptimeMillis()
         // The bar springs up to its spot on the keyboard (once the keyboard's height is known).
         if (restingKeyboard > 0f) scope.launch {
             // Start from where the bar is on screen (reopening mid-close must not jump).
@@ -546,10 +567,13 @@ fun LauncherScreen(
         closingWithKeyboard = false
     }
 
-    // Only for our own field: coming home from an app whose keyboard was up, the system can
-    // briefly report that keyboard to the launcher too, which opened the search for a moment.
+    // Our keyboard coming up while the search is closed is a late request (the field asked
+    // for it, then the search closed before it arrived): send it away again. Opening the search
+    // for it reopened the search after a quick back. Every way of opening asks for the keyboard
+    // itself (see open()). Only our own field: coming home from an app whose keyboard was up,
+    // the system can briefly report that keyboard to the launcher too.
     LaunchedEffect(imeTargetBottom > 0) {
-        if (imeTargetBottom > 0 && !searchOpen && fieldFocused && !away) open(CLOSE_MS)
+        if (imeTargetBottom > 0 && !searchOpen && fieldFocused && !away) keyboard?.hide()
     }
 
     // Back without a keyboard on screen (with one, the keyboard hides first; see above).
@@ -740,6 +764,22 @@ fun LauncherScreen(
                 fieldFocused = focused
                 if (focused && !searchOpen) open(CLOSE_MS)
             },
+            openSignal = openSignal,
+            // A tap on the bar opens the search, also while it is closing (the keyboard turns
+            // around and the bar springs back up from where it is).
+            onBarTap = { if (!searchOpen || keyboardLeaving) open(CLOSE_MS) },
+            onBackBeforeKeyboard = {
+                // Only while the keyboard is not at rest: at rest it slides down on back and the
+                // search follows it (see above). Coming up or still on its way down, it would
+                // take back for itself (cancelling its slide-in), so the search closes now.
+                val atRest = imeTargetNow > 0f && kotlin.math.abs(liveImeNow - imeTargetNow) < 2f
+                if (searchOpen && !atRest) {
+                    close()
+                    true
+                } else {
+                    false
+                }
+            },
             sheetModifier = Modifier.graphicsLayer {
                 // The bar rides on the keyboard itself: the keyboard can start well after our own
                 // animation, and a bar driven by our animation ran ahead, then dropped back onto
@@ -754,14 +794,19 @@ fun LauncherScreen(
             results = results,
             cachedIcon = vm::cachedIcon,
             loadIcon = vm::icon,
-            onQueryChange = vm::setQuery,
+            // Keys tapped on a keyboard that is still sliding away belong to no search.
+            onQueryChange = { if (searchOpen) vm.setQuery(it) },
             onLaunch = ::launchApp,
             onAppInfo = vm::openAppInfo,
             engine = engine,
             onSearchWeb = ::searchTheWeb,
             onDismiss = { velocityDpPerMs ->
-                if (velocityDpPerMs == null) close()
-                else close(durationFor(velocityDpPerMs, openBottom / density.density))
+                when {
+                    velocityDpPerMs != null -> close(durationFor(velocityDpPerMs, openBottom / density.density))
+                    // The second tap of a double tap on the bar, which has moved up by then.
+                    SystemClock.uptimeMillis() - openedAt < DOUBLE_TAP_MS -> Unit
+                    else -> close()
+                }
             },
         )
 
@@ -1008,6 +1053,12 @@ private fun SearchContent(
     listAlpha: () -> Float,
     barInset: Dp,
     onFieldFocused: (Boolean) -> Unit,
+    /** Bumped by every request to open (or reopen) the search: the field takes focus and the keyboard comes up. */
+    openSignal: Int,
+    /** A tap on the bar, whatever the field's focus. */
+    onBarTap: () -> Unit,
+    /** The back key, before the keyboard sees it. True if it was handled. */
+    onBackBeforeKeyboard: () -> Boolean,
     sheetModifier: Modifier,
     query: String,
     results: List<AppEntry>,
@@ -1025,22 +1076,18 @@ private fun SearchContent(
     val keyboard = LocalSoftwareKeyboardController.current
     val focusManager = LocalFocusManager.current
     val imeShowingNow by rememberUpdatedState(imeShowing)
-    LaunchedEffect(open) {
-        if (open) {
-            // Focusing the field brings the keyboard up by itself. Asking for it again can
-            // restart its slide-in (a jump), so don't.
-            focus.requestFocus()
-            // But reopened right after closing, the field may still hold its focus, and then
-            // nothing brings the keyboard back (the search sat open without one). If no
-            // keyboard has started coming up after a moment, focus the field afresh.
-            repeat(3) {
-                delay(300)
-                if (imeShowingNow) return@LaunchedEffect
-                focusManager.clearFocus(force = true)
-                focus.requestFocus()
-                keyboard?.show()
-            }
-        }
+    val openNow by rememberUpdatedState(open)
+    var hasFocus by remember { mutableStateOf(false) }
+    LaunchedEffect(openSignal) {
+        if (openSignal == 0) return@LaunchedEffect
+        // Focusing the field brings the keyboard up by itself. But the field may still hold its
+        // focus from a moment ago (reopening while it was closing): then only asking for the
+        // keyboard brings it back, and asking reverses a keyboard that is on its way down.
+        if (hasFocus) keyboard?.show() else focus.requestFocus()
+        // A request the system dropped: ask once more, without touching the focus (dropping and
+        // retaking it made the keyboard jump between layouts).
+        delay(500)
+        if (openNow && !imeShowingNow) keyboard?.show()
     }
     // Let go of the field only once the keyboard is fully gone (dropping it earlier made the
     // keyboard jump), so the next tap on the bar opens the search again.
@@ -1161,7 +1208,9 @@ private fun SearchContent(
                         if (top != null) onLaunch(top) else if (query.isNotBlank()) onSearchWeb()
                     },
                     focusRequester = focus,
-                    onFocused = onFieldFocused,
+                    onFocused = { hasFocus = it; onFieldFocused(it) },
+                    onTap = onBarTap,
+                    onBackBeforeKeyboard = onBackBeforeKeyboard,
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
                         .padding(start = barInset, end = barInset, bottom = BarGap),
@@ -1630,7 +1679,7 @@ private fun GoalProgress(usedMs: Long, goalMinutes: Int) {
 }
 
 /** The Material 3 search bar (collapsed), with its standard leading search icon. */
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, androidx.compose.ui.ExperimentalComposeUiApi::class)
 @Composable
 private fun SearchField(
     query: String,
@@ -1638,8 +1687,15 @@ private fun SearchField(
     onGo: () -> Unit,
     focusRequester: FocusRequester,
     onFocused: (Boolean) -> Unit,
+    onTap: () -> Unit,
+    onBackBeforeKeyboard: () -> Boolean,
     modifier: Modifier = Modifier,
 ) {
+    val slop = LocalViewConfiguration.current.touchSlop
+    // Where the bar is on screen right now, to tell a tap from a drag by the finger's movement on
+    // screen: the bar itself may be sliding under a finger that holds still.
+    val barCoords = remember { arrayOfNulls<LayoutCoordinates>(1) }
+    fun onScreen(p: Offset): Offset = barCoords[0]?.takeIf { it.isAttached }?.localToRoot(p) ?: p
     SearchBar(
         inputField = {
             SearchBarDefaults.InputField(
@@ -1661,13 +1717,40 @@ private fun SearchField(
                 },
                 modifier = Modifier
                     .focusRequester(focusRequester)
-                    .onFocusChanged { onFocused(it.isFocused) },
+                    .onFocusChanged { onFocused(it.isFocused) }
+                    // Back reaches the keyboard first. A keyboard that is still coming up takes
+                    // it to cancel itself, and the search never heard of it (it stayed open
+                    // without a keyboard). So the search sees back first.
+                    .onInterceptKeyBeforeSoftKeyboard { e ->
+                        e.key == Key.Back && onBackBeforeKeyboard()
+                    },
             )
         },
         expanded = false,
         onExpandedChange = {},
         windowInsets = WindowInsets(0, 0, 0, 0),
-        modifier = modifier.fillMaxWidth(),
+        modifier = modifier
+            .fillMaxWidth()
+            .onGloballyPositioned { barCoords[0] = it }
+            // Every tap on the bar opens the search. Watched without consuming, before the field
+            // handles it: a field that still holds its focus does nothing on a tap by itself.
+            // A drag (the swipe up) is not a tap.
+            .pointerInput(Unit) {
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                    val start = onScreen(down.position)
+                    var moved = false
+                    while (true) {
+                        val event = awaitPointerEvent(PointerEventPass.Initial)
+                        val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                        if ((onScreen(change.position) - start).getDistance() > slop) moved = true
+                        if (!change.pressed) {
+                            if (!moved) onTap()
+                            break
+                        }
+                    }
+                }
+            },
     ) {}
 }
 
