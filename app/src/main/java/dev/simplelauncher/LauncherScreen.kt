@@ -48,6 +48,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -59,10 +60,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
@@ -85,9 +85,6 @@ import java.time.format.DateTimeFormatter
 import java.util.Locale
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
-/** Text drawn straight on the wallpaper gets a soft shadow so it reads on bright images. */
-private val wallpaperShadow = Shadow(Color.Black.copy(alpha = 0.4f), Offset(0f, 1.5f), 8f)
-
 /** With a single match left, it opens after this pause (so you can see what is opening). */
 private const val AUTO_LAUNCH_DELAY_MS = 250L
 
@@ -97,11 +94,13 @@ fun LauncherScreen(
     vm: LauncherViewModel,
     resetSignal: Int,
     blurAvailable: Boolean,
+    wallpaperColors: WallpaperTextColors,
     onBackdropProgress: (Float) -> Unit,
     onRequestLocation: () -> Unit,
 ) {
     val scope = rememberCoroutineScope()
     val keyboard = LocalSoftwareKeyboardController.current
+    val focusManager = LocalFocusManager.current
     val density = LocalDensity.current
 
     // 0 = plain wallpaper, 1 = blurred + darkened with search open. Follows the finger while swiping up.
@@ -127,6 +126,7 @@ fun LauncherScreen(
         searchOpen = false
         launching = false
         vm.setQuery("")
+        focusManager.clearFocus()
         keyboard?.hide()
         scope.launch {
             // Same length and easing as the keyboard's own slide, so both move together.
@@ -170,12 +170,14 @@ fun LauncherScreen(
     BackHandler(enabled = searchOpen) { close() }
     BackHandler(enabled = !searchOpen) { /* Home has nowhere to go back to. */ }
 
-    val maxDim = if (blurAvailable) 0.45f else 0.7f
+    // Light wallpapers need a deeper scrim so the light search text keeps its contrast.
+    val maxDim = (if (blurAvailable) 0.45f else 0.7f) + (if (wallpaperColors.isLight) 0.15f else 0f)
+    val scrim = MaterialTheme.colorScheme.scrim
 
     Box(
         Modifier
             .fillMaxSize()
-            .background(Color.Black.copy(alpha = progress.value * maxDim))
+            .background(scrim.copy(alpha = progress.value * maxDim))
             .pointerInput(searchOpen) {
                 if (searchOpen) return@pointerInput
                 val distance = size.height * 0.3f
@@ -198,16 +200,18 @@ fun LauncherScreen(
             weather = weather,
             hasLocationPermission = vm.hasLocationPermission(),
             onRequestLocation = onRequestLocation,
+            textColor = wallpaperColors.text,
             modifier = Modifier.graphicsLayer {
                 alpha = (1f - progress.value * 1.6f).coerceIn(0f, 1f)
                 translationY = -progress.value * with(density) { 48.dp.toPx() }
             },
         )
 
-        AnimatedVisibility(visible = searchOpen, enter = fadeIn(tween(150)), exit = fadeOut(tween(200))) {
+        AnimatedVisibility(visible = searchOpen, enter = fadeIn(tween(150)), exit = fadeOut(tween(250, easing = FastOutSlowInEasing))) {
             SearchContent(
                 query = query,
                 results = results,
+                cachedIcon = vm::cachedIcon,
                 loadIcon = vm::icon,
                 onQueryChange = vm::setQuery,
                 onLaunch = ::launchApp,
@@ -223,6 +227,7 @@ private fun HomeContent(
     weather: Weather?,
     hasLocationPermission: Boolean,
     onRequestLocation: () -> Unit,
+    textColor: Color,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
@@ -246,7 +251,7 @@ private fun HomeContent(
     ).joinToString("  ·  ")
 
     val type = MaterialTheme.typography
-    val onWallpaper = Color.White
+    val onWallpaper = textColor
 
     Column(
         modifier
@@ -258,20 +263,20 @@ private fun HomeContent(
         Spacer(Modifier.weight(1f))
         Text(
             timeText,
-            style = type.displayLarge.copy(fontWeight = FontWeight.Light, shadow = wallpaperShadow),
+            style = type.displayLarge.copy(fontWeight = FontWeight.Medium),
             color = onWallpaper,
         )
         Text(
             infoLine,
-            style = type.titleMedium.copy(shadow = wallpaperShadow),
-            color = onWallpaper.copy(alpha = 0.9f),
+            style = type.titleMedium,
+            color = onWallpaper,
             textAlign = TextAlign.Center,
         )
         if (weather == null && !hasLocationPermission) {
             Text(
                 "tap to show weather",
-                style = type.labelLarge.copy(shadow = wallpaperShadow),
-                color = onWallpaper.copy(alpha = 0.7f),
+                style = type.labelLarge,
+                color = onWallpaper.copy(alpha = 0.85f),
                 modifier = Modifier
                     .padding(top = 4.dp)
                     .clickable(
@@ -284,8 +289,8 @@ private fun HomeContent(
         Spacer(Modifier.height(40.dp))
         Text(
             stringResource(R.string.swipe_hint),
-            style = type.labelLarge.copy(shadow = wallpaperShadow),
-            color = onWallpaper.copy(alpha = 0.7f),
+            style = type.labelLarge,
+            color = onWallpaper.copy(alpha = 0.85f),
         )
         Spacer(Modifier.height(24.dp))
     }
@@ -296,6 +301,7 @@ private fun HomeContent(
 private fun SearchContent(
     query: String,
     results: List<AppEntry>,
+    cachedIcon: (AppEntry) -> ImageBitmap?,
     loadIcon: suspend (AppEntry, Int) -> ImageBitmap?,
     onQueryChange: (String) -> Unit,
     onLaunch: (AppEntry) -> Unit,
@@ -303,11 +309,9 @@ private fun SearchContent(
     onDismiss: () -> Unit,
 ) {
     val focus = remember { FocusRequester() }
-    val keyboard = LocalSoftwareKeyboardController.current
-    LaunchedEffect(Unit) {
-        focus.requestFocus()
-        keyboard?.show()
-    }
+    // Focusing the field brings up the keyboard. Calling show() as well made it open
+    // before the field was connected, at the wrong height, and then resize (a visible jump).
+    LaunchedEffect(Unit) { focus.requestFocus() }
     val dismissDistance = with(LocalDensity.current) { 56.dp.toPx() }
     val colors = MaterialTheme.colorScheme
 
@@ -354,13 +358,17 @@ private fun SearchContent(
             }
             // Best match at the bottom, right above the search bar, closest to your thumb.
             results.asReversed().forEach { app ->
-                AppRow(
-                    app = app,
-                    isDefault = app == results.first(),
-                    loadIcon = loadIcon,
-                    onClick = { onLaunch(app) },
-                    onLongClick = { onAppInfo(app) },
-                )
+                // Keyed by app, so a row never briefly shows another app's icon as the list shrinks.
+                key(app.key) {
+                    AppRow(
+                        app = app,
+                        isDefault = app == results.first(),
+                        cachedIcon = cachedIcon,
+                        loadIcon = loadIcon,
+                        onClick = { onLaunch(app) },
+                        onLongClick = { onAppInfo(app) },
+                    )
+                }
             }
         }
 
@@ -368,9 +376,9 @@ private fun SearchContent(
             query = query,
             onQueryChange = onQueryChange,
             onGo = { results.firstOrNull()?.let(onLaunch) },
-            modifier = Modifier
-                .padding(horizontal = 12.dp, vertical = 8.dp)
-                .focusRequester(focus),
+            focusRequester = focus,
+            // Same gap to the keyboard as to the screen edges.
+            modifier = Modifier.padding(start = 12.dp, end = 12.dp, top = 4.dp, bottom = 12.dp),
         )
     }
 }
@@ -384,13 +392,16 @@ private fun SearchContent(
 private fun AppRow(
     app: AppEntry,
     isDefault: Boolean,
+    cachedIcon: (AppEntry) -> ImageBitmap?,
     loadIcon: suspend (AppEntry, Int) -> ImageBitmap?,
     onClick: () -> Unit,
     onLongClick: () -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
-    val iconPx = with(LocalDensity.current) { 40.dp.roundToPx() }
-    val icon by produceState<ImageBitmap?>(null, app.key) { value = loadIcon(app, iconPx) }
+    val iconPx = with(LocalDensity.current) { IconSize.roundToPx() }
+    val icon by produceState(cachedIcon(app), app.key) {
+        if (value == null) value = loadIcon(app, iconPx)
+    }
 
     Row(
         Modifier
@@ -398,7 +409,7 @@ private fun AppRow(
             .padding(vertical = 2.dp)
             .background(if (isDefault) colors.secondaryContainer else Color.Transparent, CircleShape)
             .combinedClickable(onClick = onClick, onLongClick = onLongClick)
-            .padding(start = 24.dp, end = 12.dp, top = 8.dp, bottom = 8.dp),
+            .padding(start = 24.dp, end = RowInset, top = RowInset, bottom = RowInset),
         horizontalArrangement = Arrangement.End,
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -411,36 +422,49 @@ private fun AppRow(
             modifier = Modifier.weight(1f, fill = false),
         )
         Spacer(Modifier.width(16.dp))
-        Box(Modifier.size(40.dp)) {
-            icon?.let { Image(it, contentDescription = null, modifier = Modifier.size(40.dp)) }
+        Box(Modifier.size(IconSize)) {
+            icon?.let { Image(it, contentDescription = null, modifier = Modifier.size(IconSize)) }
         }
     }
 }
 
-/** A Material 3 search bar: full-height pill, leading search icon, trailing clear button. */
+/**
+ * A Material 3 search bar laid out like a result row: text right-aligned, the search icon
+ * in the same 40dp slot as the app icons, so everything lines up on the right.
+ */
 @Composable
 private fun SearchField(
     query: String,
     onQueryChange: (String) -> Unit,
     onGo: () -> Unit,
+    focusRequester: FocusRequester,
     modifier: Modifier = Modifier,
 ) {
     val colors = MaterialTheme.colorScheme
+    val textStyle = MaterialTheme.typography.titleLarge.merge(TextStyle(textAlign = TextAlign.End))
     Surface(
         shape = CircleShape,
         color = colors.surfaceContainerHigh,
         modifier = modifier
             .fillMaxWidth()
-            .height(56.dp),
+            .height(IconSize + RowInset * 2),
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(start = 16.dp, end = 4.dp)) {
-            Icon(Icons.Filled.Search, contentDescription = null, tint = colors.onSurfaceVariant)
-            Spacer(Modifier.width(16.dp))
-            Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.padding(start = 4.dp, end = RowInset),
+        ) {
+            if (query.isNotEmpty()) {
+                IconButton(onClick = { onQueryChange("") }) {
+                    Icon(Icons.Filled.Close, contentDescription = "Clear", tint = colors.onSurfaceVariant)
+                }
+            } else {
+                Spacer(Modifier.width(20.dp))
+            }
+            Box(Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) {
                 if (query.isEmpty()) {
                     Text(
                         stringResource(R.string.search_placeholder),
-                        style = MaterialTheme.typography.bodyLarge,
+                        style = textStyle,
                         color = colors.onSurfaceVariant,
                     )
                 }
@@ -448,7 +472,7 @@ private fun SearchField(
                     value = query,
                     onValueChange = onQueryChange,
                     singleLine = true,
-                    textStyle = MaterialTheme.typography.bodyLarge.merge(TextStyle(color = colors.onSurface)),
+                    textStyle = textStyle.merge(TextStyle(color = colors.onSurface)),
                     cursorBrush = SolidColor(colors.primary),
                     keyboardOptions = KeyboardOptions(
                         capitalization = KeyboardCapitalization.None,
@@ -456,16 +480,19 @@ private fun SearchField(
                         imeAction = ImeAction.Go,
                     ),
                     keyboardActions = KeyboardActions(onGo = { onGo() }),
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .focusRequester(focusRequester),
                 )
             }
-            if (query.isNotEmpty()) {
-                IconButton(onClick = { onQueryChange("") }) {
-                    Icon(Icons.Filled.Close, contentDescription = "Clear", tint = colors.onSurfaceVariant)
-                }
-            } else {
-                Spacer(Modifier.width(12.dp))
+            Spacer(Modifier.width(16.dp))
+            Box(Modifier.size(IconSize), contentAlignment = Alignment.Center) {
+                Icon(Icons.Filled.Search, contentDescription = null, tint = colors.onSurfaceVariant)
             }
         }
     }
 }
+
+/** App icon size, and the gap around it: equal on the top, bottom and right of every row. */
+private val IconSize = 40.dp
+private val RowInset = 8.dp

@@ -1,11 +1,15 @@
 package dev.simplelauncher
 
 import android.Manifest
+import android.app.WallpaperColors
+import android.app.WallpaperManager
 import android.app.role.RoleManager
 import android.content.Intent
 import android.graphics.Color
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
@@ -15,6 +19,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.core.view.WindowCompat
 import java.util.function.Consumer
 import kotlin.math.roundToInt
 
@@ -29,6 +34,11 @@ class MainActivity : ComponentActivity() {
     private val blurAvailable = mutableStateOf(false)
     private var blurListener: Consumer<Boolean>? = null
     private var lastBlurRadius = -1
+    private var lastProgress = 0f
+
+    /** Whether the current wallpaper is light, so text on it must be dark. */
+    private val wallpaperIsLight = mutableStateOf(false)
+    private var wallpaperListener: WallpaperManager.OnColorsChangedListener? = null
 
     private val homeRole =
         registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { askForLocationOnce() }
@@ -51,11 +61,14 @@ class MainActivity : ComponentActivity() {
                     vm = vm,
                     resetSignal = resetSignal.intValue,
                     blurAvailable = blurAvailable.value,
+                    wallpaperColors = wallpaperTextColors(wallpaperIsLight.value),
                     onBackdropProgress = ::setWallpaperBlur,
                     onRequestLocation = ::requestLocation,
                 )
             }
         }
+
+        watchWallpaper()
 
         if (savedInstanceState == null) {
             if (!askToBecomeHome()) askForLocationOnce()
@@ -78,6 +91,44 @@ class MainActivity : ComponentActivity() {
         if (current == packageName) return false
         homeRole.launch(Intent(Settings.ACTION_HOME_SETTINGS))
         return true
+    }
+
+    private fun watchWallpaper() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O_MR1) return
+        val wm = WallpaperManager.getInstance(this)
+        fun update(colors: WallpaperColors?) {
+            wallpaperIsLight.value = colors?.let(::isLight) ?: false
+            updateSystemBars()
+        }
+        update(runCatching { wm.getWallpaperColors(WallpaperManager.FLAG_SYSTEM) }.getOrNull())
+        val listener = WallpaperManager.OnColorsChangedListener { colors, which ->
+            if (which and WallpaperManager.FLAG_SYSTEM != 0) update(colors)
+        }
+        wallpaperListener = listener
+        wm.addOnColorsChangedListener(listener, Handler(Looper.getMainLooper()))
+    }
+
+    private fun isLight(colors: WallpaperColors): Boolean =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            colors.colorHints and WallpaperColors.HINT_SUPPORTS_DARK_TEXT != 0
+        } else {
+            colors.primaryColor.luminance() > 0.5f
+        }
+
+    /** Dark status/navigation bar icons on a light wallpaper, light ones once the search dims it. */
+    private fun updateSystemBars() {
+        val dark = wallpaperIsLight.value && lastProgress < 0.5f
+        WindowCompat.getInsetsController(window, window.decorView).apply {
+            isAppearanceLightStatusBars = dark
+            isAppearanceLightNavigationBars = dark
+        }
+    }
+
+    override fun onDestroy() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
+            wallpaperListener?.let { WallpaperManager.getInstance(this).removeOnColorsChangedListener(it) }
+        }
+        super.onDestroy()
     }
 
     private fun askForLocationOnce() {
@@ -119,6 +170,11 @@ class MainActivity : ComponentActivity() {
 
     /** Blurs the wallpaper behind the window; [progress] runs from 0 (none) to 1 (full). */
     private fun setWallpaperBlur(progress: Float) {
+        if ((progress < 0.5f) != (lastProgress < 0.5f)) {
+            lastProgress = progress
+            updateSystemBars()
+        }
+        lastProgress = progress
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return
         val radius = (progress * MAX_BLUR_DP * resources.displayMetrics.density).roundToInt()
         if (radius == lastBlurRadius) return

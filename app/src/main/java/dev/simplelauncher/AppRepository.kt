@@ -42,7 +42,13 @@ class AppRepository(private val context: Context) {
             .sortedBy { it.searchKey }
     }
 
-    private val icons = LruCache<String, ImageBitmap>(64)
+    private val icons = LruCache<String, ImageBitmap>(600)
+
+    /** Icon size used everywhere: 40dp, matching IconSize in the UI. */
+    val iconSizePx: Int = (40 * context.resources.displayMetrics.density).toInt()
+
+    /** The icon if already loaded, so a row can show it on its very first frame. */
+    fun cachedIcon(app: AppEntry): ImageBitmap? = icons.get(app.key)
 
     /** The app's icon (with work-profile badge), loaded off the main thread and cached. */
     fun icon(app: AppEntry, sizePx: Int): ImageBitmap? {

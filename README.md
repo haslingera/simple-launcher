@@ -14,6 +14,8 @@ A minimal Android home screen built to reduce screen time.
   backdrop clears in step with the keyboard sliding away.
 - On first start it asks to become your default home app.
 - Material 3 design, using your dynamic (wallpaper-based) colours on Android 12+.
+  Home-screen text switches between a dark and a light palette tone to contrast with
+  the wallpaper.
 
 ## Details
 

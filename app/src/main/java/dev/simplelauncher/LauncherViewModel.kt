@@ -41,6 +41,8 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
     fun reloadApps() {
         viewModelScope.launch {
             apps.value = withContext(Dispatchers.IO) { appRepo.loadApps() }
+            // Warm the icon cache so results show their icons on the first frame.
+            withContext(Dispatchers.IO) { apps.value.forEach { appRepo.icon(it, appRepo.iconSizePx) } }
         }
     }
 
@@ -49,6 +51,8 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun launch(app: AppEntry): Boolean = appRepo.launch(app)
+
+    fun cachedIcon(app: AppEntry) = appRepo.cachedIcon(app)
 
     suspend fun icon(app: AppEntry, sizePx: Int) = withContext(Dispatchers.IO) { appRepo.icon(app, sizePx) }
 
