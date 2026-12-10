@@ -280,6 +280,9 @@ fun LauncherScreen(
     // True from leaving the home screen until it is back and settled: keyboard reports in
     // between belong to other apps.
     var away by remember { mutableStateOf(false) }
+    // The keyboard is on its way down (back, swipe down) while the search is still open: the
+    // search only closes once the keyboard is gone, but the cards start popping in on the way.
+    var keyboardLeaving by remember { mutableStateOf(false) }
     var goalPickerOpen by remember { mutableStateOf(false) }
 
     // The engine picker: null = hidden, "" = opened from the home screen, else a search to run
@@ -313,6 +316,7 @@ fun LauncherScreen(
 
     fun open(durationMs: Int) {
         searchOpen = true
+        keyboardLeaving = false
         closingWithKeyboard = false
         away = false
         scope.launch { progress.animateTo(1f, tween(durationMs, easing = Bounce)) }
@@ -321,6 +325,7 @@ fun LauncherScreen(
 
     fun close(durationMs: Int = CLOSE_MS, animate: Boolean = true) {
         searchOpen = false
+        keyboardLeaving = false
         closingWithKeyboard = animate
         launching = false
         vm.setQuery("")
@@ -385,6 +390,7 @@ fun LauncherScreen(
             if (target > 0f && kotlin.math.abs(live - target) < 2f) settled = live
             if (settled <= 0f || progress.isRunning) return@collect
             val hiding = target <= 0f || live < settled * 0.85f
+            keyboardLeaving = hiding && live <= settled * POP_AT_KEYBOARD
             if (!hiding) {
                 // Up, still settling, or back up after a cancelled back swipe: fully shown.
                 if (progress.value != 1f) progress.snapTo(1f)
@@ -402,8 +408,9 @@ fun LauncherScreen(
     // Fades the cards out when the search opens; back to 1 when they pop in.
     val cardsVisible = remember { Animatable(0f) }
     var seenReturn by remember { mutableIntStateOf(returnSignal) }
-    LaunchedEffect(searchOpen, returnSignal) {
-        if (searchOpen) {
+    val showCards = !searchOpen || keyboardLeaving
+    LaunchedEffect(showCards, returnSignal) {
+        if (!showCards) {
             cardsVisible.animateTo(0f, tween(120))
             return@LaunchedEffect
         }
@@ -413,8 +420,8 @@ fun LauncherScreen(
             cardsVisible.snapTo(0f)
             pops.forEach { it.snapTo(0f) }
         }
-        // Closing: start as the keyboard is nearly down, not only once it is gone.
-        snapshotFlow { liveImeNow }.first { it <= keyboardHeight * POP_AT_KEYBOARD }
+        // Closing: start while the keyboard is still on its way down, not once it is gone.
+        if (!keyboardLeaving) snapshotFlow { liveImeNow }.first { it <= keyboardHeight * POP_AT_KEYBOARD }
         if (fromReturn) delay(80)
         if (cardsVisible.value < 1f) pops.forEach { it.snapTo(0f) }
         cardsVisible.snapTo(1f)
@@ -832,6 +839,8 @@ private fun ForecastSheet(weather: Weather) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         Text(hour.label, style = type.labelMedium, color = colors.onSurfaceVariant)
                         Spacer(Modifier.height(6.dp))
+                        Icon(painterResource(weatherIcon(hour.code, hour.isDay)), contentDescription = null, tint = colors.primary, modifier = Modifier.size(24.dp))
+                        Spacer(Modifier.height(6.dp))
                         Text("${hour.temperature}°", style = type.titleMedium)
                     }
                 }
@@ -840,7 +849,8 @@ private fun ForecastSheet(weather: Weather) {
         weather.days.forEach { day ->
             Row(Modifier.fillMaxWidth().height(48.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(day.label, style = type.bodyLarge, modifier = Modifier.weight(1f))
-                Text(day.description, style = type.bodyLarge, color = colors.onSurfaceVariant, modifier = Modifier.width(128.dp), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Icon(painterResource(weatherIcon(day.code, true)), contentDescription = null, tint = colors.primary, modifier = Modifier.padding(end = 12.dp).size(24.dp))
+                Text(day.description, style = type.bodyLarge, color = colors.onSurfaceVariant, modifier = Modifier.width(112.dp), maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text("${day.high}° / ${day.low}°", style = type.bodyLarge, textAlign = TextAlign.End, modifier = Modifier.width(80.dp))
             }
         }

@@ -25,8 +25,8 @@ import java.util.Locale
 import kotlin.coroutines.resume
 import kotlin.math.roundToInt
 
-data class HourForecast(val label: String, val temperature: Int)
-data class DayForecast(val label: String, val description: String, val high: Int, val low: Int)
+data class HourForecast(val label: String, val temperature: Int, val code: Int = 3, val isDay: Boolean = true)
+data class DayForecast(val label: String, val description: String, val high: Int, val low: Int, val code: Int = 3)
 
 data class Weather(
     val temperature: Int,
@@ -71,7 +71,7 @@ class WeatherRepository(private val context: Context) {
             "https://api.open-meteo.com/v1/forecast" +
                 "?latitude=%.3f&longitude=%.3f".format(Locale.US, location.latitude, location.longitude) +
                 "&current=temperature_2m,weather_code,is_day" +
-                "&hourly=temperature_2m" +
+                "&hourly=temperature_2m,weather_code,is_day" +
                 "&daily=weather_code,temperature_2m_max,temperature_2m_min" +
                 "&forecast_days=6&timezone=auto" +
                 (if (fahrenheit) "&temperature_unit=fahrenheit" else "")
@@ -111,13 +111,22 @@ class WeatherRepository(private val context: Context) {
         root.optJSONObject("hourly")?.let { h ->
             val times = h.getJSONArray("time")
             val temps = h.getJSONArray("temperature_2m")
+            // Older cached readings have no codes per hour: those show the current weather.
+            val hourCodes = h.optJSONArray("weather_code")
+            val hourDay = h.optJSONArray("is_day")
             val nowHour = current.getString("time").take(13) // "2026-12-10T13"
             val hourFormat = DateTimeFormatter.ofPattern(DateFormat.getBestDateTimePattern(locale, "j"), locale)
             var first = -1
             for (i in 0 until times.length()) if (times.getString(i).take(13) >= nowHour) { first = i; break }
             if (first >= 0) for (i in first until minOf(first + 6, times.length())) {
                 val label = if (i == first) "Now" else LocalDateTime.parse(times.getString(i)).format(hourFormat)
-                hours += HourForecast(label, if (i == first) current.getDouble("temperature_2m").roundToInt() else temps.getDouble(i).roundToInt())
+                val isNow = i == first
+                hours += HourForecast(
+                    label = label,
+                    temperature = if (isNow) current.getDouble("temperature_2m").roundToInt() else temps.getDouble(i).roundToInt(),
+                    code = if (isNow || hourCodes == null) current.getInt("weather_code") else hourCodes.getInt(i),
+                    isDay = if (isNow || hourDay == null) current.optInt("is_day", 1) == 1 else hourDay.getInt(i) == 1,
+                )
             }
         }
 
@@ -135,6 +144,7 @@ class WeatherRepository(private val context: Context) {
                     description = describe(codes.getInt(i), true).replaceFirstChar { it.titlecase(locale) },
                     high = highs.getDouble(i).roundToInt(),
                     low = lows.getDouble(i).roundToInt(),
+                    code = codes.getInt(i),
                 )
             }
         }
