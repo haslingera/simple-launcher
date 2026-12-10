@@ -2,13 +2,9 @@ package dev.simplelauncher
 
 import android.text.format.DateFormat
 import androidx.activity.compose.BackHandler
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -63,7 +59,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.SolidColor
@@ -88,6 +83,11 @@ import java.time.format.DateTimeFormatter
 import java.util.Locale
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
+/** Material 3 "emphasized" easing; short durations keep open/close snappy. */
+private val Emphasized = CubicBezierEasing(0.2f, 0f, 0f, 1f)
+private const val OPEN_MS = 220
+private const val CLOSE_MS = 200
+
 /** With a single match left, it opens after this pause (so you can see what is opening). */
 private const val AUTO_LAUNCH_DELAY_MS = 250L
 
@@ -103,7 +103,6 @@ fun LauncherScreen(
 ) {
     val scope = rememberCoroutineScope()
     val keyboard = LocalSoftwareKeyboardController.current
-    val focusManager = LocalFocusManager.current
     val density = LocalDensity.current
 
     // 0 = plain wallpaper, 1 = blurred + darkened with search open. Follows the finger while swiping up.
@@ -122,18 +121,19 @@ fun LauncherScreen(
 
     fun open() {
         searchOpen = true
-        scope.launch { progress.animateTo(1f, spring(stiffness = 400f)) }
+        scope.launch { progress.animateTo(1f, tween(OPEN_MS, easing = Emphasized)) }
     }
 
     fun close(animate: Boolean = true) {
         searchOpen = false
         launching = false
         vm.setQuery("")
-        focusManager.clearFocus()
+        // Keep the field focused while the keyboard slides out: dropping focus first made the
+        // keyboard switch to a different, taller layout mid-animation (a visible jump).
         keyboard?.hide()
         scope.launch {
             // Same length and easing as the keyboard's own slide, so both move together.
-            if (animate) progress.animateTo(0f, tween(250, easing = FastOutSlowInEasing)) else progress.snapTo(0f)
+            if (animate) progress.animateTo(0f, tween(CLOSE_MS, easing = Emphasized)) else progress.snapTo(0f)
         }
     }
 
@@ -210,8 +210,13 @@ fun LauncherScreen(
             },
         )
 
-        AnimatedVisibility(visible = searchOpen, enter = fadeIn(tween(150)), exit = fadeOut(tween(250, easing = FastOutSlowInEasing))) {
+        // The search stays composed (fading with the backdrop) until the keyboard is fully gone,
+        // so the text field never disconnects from the keyboard while it is still animating.
+        val imeShowing = WindowInsets.ime.getBottom(density) > 0
+        if (searchOpen || imeShowing) {
             SearchContent(
+                open = searchOpen,
+                modifier = Modifier.graphicsLayer { alpha = progress.value },
                 query = query,
                 results = results,
                 cachedIcon = vm::cachedIcon,
@@ -250,7 +255,7 @@ private fun HomeContent(
     val infoLine = listOfNotNull(
         dateText,
         weather?.let { "${it.temperature}${it.unit}" },
-        weather?.description?.ifEmpty { null },
+        weather?.description?.ifEmpty { null }?.replaceFirstChar { it.titlecase(locale) },
     ).joinToString("  ·  ")
 
     val type = MaterialTheme.typography
@@ -277,7 +282,7 @@ private fun HomeContent(
         )
         if (weather == null && !hasLocationPermission) {
             Text(
-                "tap to show weather",
+                "Tap to show weather",
                 style = type.labelLarge,
                 color = onWallpaper.copy(alpha = 0.85f),
                 modifier = Modifier
@@ -302,6 +307,8 @@ private fun HomeContent(
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun SearchContent(
+    open: Boolean,
+    modifier: Modifier,
     query: String,
     results: List<AppEntry>,
     cachedIcon: (AppEntry) -> ImageBitmap?,
@@ -314,19 +321,26 @@ private fun SearchContent(
     val focus = remember { FocusRequester() }
     // Focusing the field brings up the keyboard. Calling show() as well made it open
     // before the field was connected, at the wrong height, and then resize (a visible jump).
-    LaunchedEffect(Unit) { focus.requestFocus() }
+    val keyboard = LocalSoftwareKeyboardController.current
+    LaunchedEffect(open) {
+        if (open) {
+            focus.requestFocus()
+            keyboard?.show()
+        }
+    }
     val dismissDistance = with(LocalDensity.current) { 56.dp.toPx() }
     val colors = MaterialTheme.colorScheme
 
     Column(
-        Modifier
+        modifier
             .fillMaxSize()
             .statusBarsPadding()
             // The larger of navigation bar and keyboard, never both: stacking the two paddings
             // overshot by the nav-bar height while the keyboard slid in, then snapped back.
             .windowInsetsPadding(WindowInsets.navigationBars.union(WindowInsets.ime))
             // Swipe down anywhere closes the search. Taps still reach the results.
-            .pointerInput(Unit) {
+            .pointerInput(open) {
+                if (!open) return@pointerInput
                 var dragged = 0f
                 detectVerticalDragGestures(onDragStart = { dragged = 0f }) { change, dy ->
                     dragged += dy

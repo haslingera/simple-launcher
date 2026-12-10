@@ -109,13 +109,13 @@ class MainActivity : ComponentActivity() {
     }
 
     /**
-     * Light text is preferred; dark text only on clearly light wallpapers. (Android's own
-     * "supports dark text" hint already fires for mid greys, where white still reads better.)
-     * Above 0.4 relative luminance, white falls under ~2.3:1 contrast while near-black is ~9:1.
+     * Light text is preferred; dark text only when the wallpaper is light all over, i.e. even
+     * its darkest main colour is light. (Android's "supports dark text" hint, and an average,
+     * both pick dark text for mid-grey wallpapers with some light areas, where white reads better.)
      */
     private fun isLight(colors: WallpaperColors): Boolean {
         val tones = listOfNotNull(colors.primaryColor, colors.secondaryColor, colors.tertiaryColor)
-        return tones.map { it.luminance() }.average() > 0.4
+        return tones.minOf { it.luminance() } > 0.45f
     }
 
     /** Dark status/navigation bar icons on a light wallpaper, light ones once the search dims it. */
