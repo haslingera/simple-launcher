@@ -1,6 +1,14 @@
 package dev.simplelauncher
 
 import android.text.format.DateFormat
+import android.os.Build
+import android.view.HapticFeedbackConstants
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.ui.platform.LocalView
+import kotlin.math.abs
+import kotlin.math.exp
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
@@ -95,13 +103,45 @@ import java.time.format.DateTimeFormatter
 import java.util.Locale
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
-/** Material 3 "emphasized" easing; short durations keep open/close snappy. */
+/** Material 3 "emphasized" easing, for closing. */
 private val Emphasized = CubicBezierEasing(0.2f, 0f, 0f, 1f)
-private const val OPEN_MS = 220
-private const val CLOSE_MS = 200
+
+/** A gentle overshoot: used for opening and for springing back, so both settle with a small bounce. */
+private val Bounce = CubicBezierEasing(0.34f, 1.18f, 0.64f, 1f)
+
+/** Default close length (back, tap outside); a swipe down uses the finger's speed instead. */
+private const val CLOSE_MS = 220
 
 /** With a single match left, it opens after this pause (so you can see what is opening). */
 private const val AUTO_LAUNCH_DELAY_MS = 250L
+
+/** Rubber band: how far the hint can be pulled at most, and how quickly it stiffens. */
+private val BandMax = 40.dp
+private val BandStiffness = 140.dp
+
+/** Pull this far to arm the swipe (haptic tick, hint goes away); let go to open. */
+private val ArmDistance = 130.dp
+
+/** The clock goes ahead of the hint by this factor, and shrinks to this size once the sheet is up. */
+private const val CLOCK_LEAD = 1.25f
+private const val CLOCK_OPEN_SCALE = 0.6f
+
+/** Result rows visible at once; more scroll. */
+private const val VISIBLE_ROWS = 4
+private val RowHeight = 60.dp
+private val ListHeight = RowHeight * VISIBLE_ROWS
+
+/** Extra sheet below the screen edge, so the opening bounce never shows a gap under it. */
+private val SheetOverscroll = 64.dp
+
+/**
+ * How long an animation over [distanceDp] takes after a release at [velocityDpPerMs]: it carries
+ * on at about the finger's speed, so a flick is quick and a slow pull glides.
+ */
+private fun durationFor(velocityDpPerMs: Float, distanceDp: Float): Int {
+    val speed = maxOf(abs(velocityDpPerMs), 0.6f)
+    return (0.7f * distanceDp / speed).toInt().coerceIn(140, 380)
+}
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -117,9 +157,13 @@ fun LauncherScreen(
     val scope = rememberCoroutineScope()
     val keyboard = LocalSoftwareKeyboardController.current
     val density = LocalDensity.current
+    val view = LocalView.current
 
-    // 0 = plain wallpaper, 1 = blurred + darkened with search open. Follows the finger while swiping up.
+    // 0 = home, 1 = sheet up. Driven by animations only; while dragging, only the rubber band moves.
     val progress = remember { Animatable(0f) }
+    // How far the finger has pulled up (px). Shown through the rubber band, never 1:1.
+    val pull = remember { Animatable(0f) }
+    var armed by remember { mutableStateOf(false) }
     var searchOpen by remember { mutableStateOf(false) }
     var launching by remember { mutableStateOf(false) }
 
@@ -129,15 +173,33 @@ fun LauncherScreen(
 
     val currentProgressCallback by rememberUpdatedState(onBackdropProgress)
     LaunchedEffect(Unit) {
-        snapshotFlow { progress.value }.collect { currentProgressCallback(it) }
+        snapshotFlow { progress.value.coerceIn(0f, 1f) }.collect { currentProgressCallback(it) }
     }
 
-    fun open() {
+    // Measurements for placing the clock in the middle of the space above the sheet.
+    var rootHeight by remember { mutableFloatStateOf(0f) }
+    var sheetContentHeight by remember { mutableFloatStateOf(0f) }
+    var clockCenter by remember { mutableFloatStateOf(0f) }
+    // The keyboard's height, remembered from its last appearance, so the clock can head for its
+    // final spot before the keyboard has finished (or even started) sliding in.
+    val imeTargetBottom = WindowInsets.imeAnimationTarget.getBottom(density)
+    var keyboardHeight by remember { mutableFloatStateOf(0f) }
+    if (imeTargetBottom > 0) keyboardHeight = imeTargetBottom.toFloat()
+    val navBarHeight = WindowInsets.navigationBars.getBottom(density).toFloat()
+
+    fun sheetFinalHeight(): Float {
+        val content = if (sheetContentHeight > 0f) sheetContentHeight else with(density) { (ListHeight + 108.dp).toPx() }
+        val bottom = maxOf(navBarHeight, if (keyboardHeight > 0f) keyboardHeight else rootHeight * 0.38f)
+        return content + bottom
+    }
+
+    fun open(durationMs: Int) {
         searchOpen = true
-        scope.launch { progress.animateTo(1f, tween(OPEN_MS, easing = Emphasized)) }
+        scope.launch { progress.animateTo(1f, tween(durationMs, easing = Bounce)) }
+        scope.launch { pull.animateTo(0f, tween(durationMs, easing = Bounce)) }
     }
 
-    fun close(animate: Boolean = true) {
+    fun close(durationMs: Int = CLOSE_MS, animate: Boolean = true) {
         searchOpen = false
         launching = false
         vm.setQuery("")
@@ -145,8 +207,7 @@ fun LauncherScreen(
         // keyboard switch to a different, taller layout mid-animation (a visible jump).
         keyboard?.hide()
         scope.launch {
-            // Same length and easing as the keyboard's own slide, so both move together.
-            if (animate) progress.animateTo(0f, tween(CLOSE_MS, easing = Emphasized)) else progress.snapTo(0f)
+            if (animate) progress.animateTo(0f, tween(durationMs, easing = Emphasized)) else progress.snapTo(0f)
         }
     }
 
@@ -158,13 +219,16 @@ fun LauncherScreen(
     }
 
     LaunchedEffect(resetSignal) {
-        if (resetSignal > 0) close(animate = false)
+        if (resetSignal > 0) {
+            close(animate = false)
+            pull.snapTo(0f)
+            armed = false
+        }
     }
 
     // Close the search the moment the keyboard *starts* to hide (e.g. on back), not when it is
     // gone, so the backdrop clears while the keyboard slides away. Opening needs the keyboard to
     // have appeared first, otherwise this would close the search before it is shown.
-    val imeTargetBottom = WindowInsets.imeAnimationTarget.getBottom(density)
     var imeWasShown by remember { mutableStateOf(false) }
     LaunchedEffect(imeTargetBottom > 0, searchOpen) {
         when {
@@ -191,47 +255,74 @@ fun LauncherScreen(
     val maxDim = if (wallpaperColors.isLight) 0.5f else 0.3f
     val scrim = MaterialTheme.colorScheme.scrim
 
-    // Where things are, for moving the clock into the middle of the space above the sheet.
-    var rootHeight by remember { mutableFloatStateOf(0f) }
-    var sheetHeight by remember { mutableFloatStateOf(0f) }
-    var clockCenter by remember { mutableFloatStateOf(0f) }
+    val bandMaxPx = with(density) { BandMax.toPx() }
+    val bandStiffnessPx = with(density) { BandStiffness.toPx() }
+    fun band(pullPx: Float) = bandMaxPx * (1f - exp(-maxOf(pullPx, 0f) / bandStiffnessPx))
+
+    val hintAlpha by animateFloatAsState(
+        targetValue = if (armed || searchOpen) 0f else 0.85f,
+        animationSpec = tween(150),
+        label = "hint",
+    )
 
     Box(
         Modifier
             .fillMaxSize()
             .onSizeChanged { rootHeight = it.height.toFloat() }
-            .background(scrim.copy(alpha = progress.value * maxDim))
+            .background(scrim.copy(alpha = progress.value.coerceIn(0f, 1f) * maxDim))
             .pointerInput(searchOpen) {
                 if (searchOpen) return@pointerInput
-                val distance = size.height * 0.3f
+                val armAt = ArmDistance.toPx()
                 val pullDown = 48.dp.toPx()
                 val velocity = VelocityTracker()
-                var downward = 0f
+                var total = 0f
                 var shadeOpened = false
+                fun setArmed(value: Boolean) {
+                    if (value == armed) return
+                    armed = value
+                    val feedback = when {
+                        Build.VERSION.SDK_INT >= 34 && value -> HapticFeedbackConstants.GESTURE_THRESHOLD_ACTIVATE
+                        Build.VERSION.SDK_INT >= 34 -> HapticFeedbackConstants.GESTURE_THRESHOLD_DEACTIVATE
+                        value -> HapticFeedbackConstants.CONTEXT_CLICK
+                        else -> HapticFeedbackConstants.CLOCK_TICK
+                    }
+                    view.performHapticFeedback(feedback)
+                }
                 detectVerticalDragGestures(
                     onDragStart = {
                         velocity.resetTracking()
-                        downward = 0f
+                        total = 0f
                         shadeOpened = false
                     },
                     onDragEnd = {
-                        val vy = velocity.calculateVelocity().y
-                        if (progress.value > 0.35f || vy < -1200f) open() else close()
+                        // Upward speed in dp per millisecond.
+                        val v = -velocity.calculateVelocity().y / density.density / 1000f
+                        val opens = armed || (v > 1.2f && total > 30.dp.toPx())
+                        if (opens) {
+                            open(durationFor(v, sheetFinalHeight() / density.density))
+                        } else {
+                            val ms = durationFor(v, 60f) + 140
+                            scope.launch { pull.animateTo(0f, tween(ms, easing = Bounce)) }
+                        }
+                        armed = false
                     },
-                    onDragCancel = { close() },
+                    onDragCancel = {
+                        armed = false
+                        scope.launch { pull.animateTo(0f, tween(300, easing = Bounce)) }
+                    },
                 ) { change, dy ->
                     velocity.addPosition(change.uptimeMillis, change.position)
                     change.consume()
-                    if (progress.value == 0f && dy > 0f) {
+                    total -= dy
+                    if (total < 0f) {
                         // Pulling down on the home screen opens the notification shade.
-                        downward += dy
-                        if (downward > pullDown && !shadeOpened) {
+                        if (-total > pullDown && !shadeOpened) {
                             shadeOpened = true
                             onExpandNotifications()
                         }
                     } else {
-                        downward = 0f
-                        scope.launch { progress.snapTo((progress.value - dy / distance).coerceIn(0f, 1f)) }
+                        scope.launch { pull.snapTo(total) }
+                        setArmed(total > armAt)
                     }
                 }
             },
@@ -245,23 +336,29 @@ fun LauncherScreen(
             clockModifier = Modifier
                 .onGloballyPositioned { clockCenter = it.positionInRoot().y + it.size.height / 2f }
                 .graphicsLayer {
-                    // Until the sheet has been measured (mid-swipe), aim for just above the middle.
-                    val sheetTop = if (sheetHeight > 0f) rootHeight - sheetHeight else rootHeight * 0.55f
-                    translationY = progress.value * (sheetTop / 2f - clockCenter)
+                    val p = progress.value
+                    val target = (rootHeight - sheetFinalHeight()) / 2f
+                    translationY = -band(pull.value) * CLOCK_LEAD + p * (target - clockCenter)
+                    val scale = 1f - p * (1f - CLOCK_OPEN_SCALE)
+                    scaleX = scale
+                    scaleY = scale
                 },
-            hintModifier = Modifier.graphicsLayer { alpha = (1f - progress.value * 2.5f).coerceIn(0f, 1f) },
+            hintModifier = Modifier.graphicsLayer {
+                translationY = -band(pull.value)
+                alpha = hintAlpha
+            },
         )
 
-        // The sheet follows the finger while swiping up, and stays composed until the keyboard is
-        // fully gone, so the text field never disconnects from it while it is still animating.
+        // Stays composed until the keyboard is fully gone, so the text field never disconnects
+        // from it while it is still animating.
         val imeShowing = WindowInsets.ime.getBottom(density) > 0
         if (searchOpen || imeShowing || progress.value > 0f) {
             SearchContent(
                 open = searchOpen,
-                modifier = Modifier,
-                sheetModifier = Modifier
-                    .onSizeChanged { sheetHeight = it.height.toFloat() }
-                    .graphicsLayer { translationY = (1f - progress.value) * size.height },
+                sheetModifier = Modifier.graphicsLayer {
+                    translationY = (1f - progress.value) * size.height + SheetOverscroll.toPx()
+                },
+                onContentHeight = { sheetContentHeight = it.toFloat() },
                 query = query,
                 results = results,
                 cachedIcon = vm::cachedIcon,
@@ -269,7 +366,10 @@ fun LauncherScreen(
                 onQueryChange = vm::setQuery,
                 onLaunch = ::launchApp,
                 onAppInfo = vm::openAppInfo,
-                onDismiss = { close() },
+                onDismiss = { velocityDpPerMs ->
+                    if (velocityDpPerMs == null) close()
+                    else close(durationFor(velocityDpPerMs, sheetFinalHeight() / density.density))
+                },
             )
         }
     }
@@ -353,12 +453,11 @@ private fun HomeContent(
     }
 }
 
-@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun SearchContent(
     open: Boolean,
-    modifier: Modifier,
     sheetModifier: Modifier,
+    onContentHeight: (Int) -> Unit,
     query: String,
     results: List<AppEntry>,
     cachedIcon: (AppEntry) -> ImageBitmap?,
@@ -366,11 +465,10 @@ private fun SearchContent(
     onQueryChange: (String) -> Unit,
     onLaunch: (AppEntry) -> Unit,
     onAppInfo: (AppEntry) -> Unit,
-    onDismiss: () -> Unit,
+    /** Called with the swipe's downward speed in dp/ms, or null for a tap or key. */
+    onDismiss: (Float?) -> Unit,
 ) {
     val focus = remember { FocusRequester() }
-    // Focusing the field brings up the keyboard. Calling show() as well made it open
-    // before the field was connected, at the wrong height, and then resize (a visible jump).
     val keyboard = LocalSoftwareKeyboardController.current
     LaunchedEffect(open) {
         if (open) {
@@ -378,22 +476,28 @@ private fun SearchContent(
             keyboard?.show()
         }
     }
-    val dismissDistance = with(LocalDensity.current) { 56.dp.toPx() }
+    val density = LocalDensity.current
+    val dismissDistance = with(density) { 56.dp.toPx() }
     val colors = MaterialTheme.colorScheme
 
     Box(
-        modifier
+        Modifier
             .fillMaxSize()
-            // Swipe down anywhere closes the search. Taps still reach the results.
+            // Swipe down anywhere closes the search, at the swipe's speed. Taps still reach the results.
             .pointerInput(open) {
                 if (!open) return@pointerInput
                 var dragged = 0f
-                detectVerticalDragGestures(onDragStart = { dragged = 0f }) { change, dy ->
+                val velocity = VelocityTracker()
+                detectVerticalDragGestures(onDragStart = {
+                    dragged = 0f
+                    velocity.resetTracking()
+                }) { change, dy ->
+                    velocity.addPosition(change.uptimeMillis, change.position)
                     dragged += dy
                     if (dragged > dismissDistance) {
                         change.consume()
                         dragged = Float.NEGATIVE_INFINITY
-                        onDismiss()
+                        onDismiss(velocity.calculateVelocity().y / density.density / 1000f)
                     }
                 }
             },
@@ -406,12 +510,12 @@ private fun SearchContent(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null,
                     enabled = open,
-                    onClick = onDismiss,
+                    onClick = { onDismiss(null) },
                 ),
         )
 
-        // A Material 3 bottom sheet holding the results and the search bar. It reaches behind
-        // the keyboard, so it rides up with it.
+        // A Material 3 bottom sheet of fixed height (room for 4 results), so nothing above it moves
+        // while you type. It reaches behind the keyboard, so it rides up with it.
         Surface(
             shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
             color = colors.surfaceContainerLow,
@@ -421,47 +525,60 @@ private fun SearchContent(
                 .then(sheetModifier),
         ) {
             Column {
-                // Drag handle: also hints that swiping down closes it.
-                Box(
-                    Modifier
-                        .align(Alignment.CenterHorizontally)
-                        .padding(top = 16.dp, bottom = 8.dp)
-                        .size(width = 32.dp, height = 4.dp)
-                        .background(colors.onSurfaceVariant.copy(alpha = 0.4f), CircleShape),
-                )
-                Column(Modifier.padding(horizontal = 4.dp)) {
-                    if (query.isNotBlank() && results.isEmpty()) {
-                        Text(
-                            stringResource(R.string.no_match),
-                            style = MaterialTheme.typography.bodyLarge,
-                            color = colors.onSurfaceVariant,
-                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 16.dp),
-                        )
-                    }
-                    // Best match at the bottom, right above the search bar, closest to your thumb.
-                    results.asReversed().forEach { app ->
-                        // Keyed by app, so a row never briefly shows another app's icon.
-                        key(app.key) {
-                            AppRow(
-                                app = app,
-                                isDefault = app == results.first(),
-                                cachedIcon = cachedIcon,
-                                loadIcon = loadIcon,
-                                onClick = { onLaunch(app) },
-                                onLongClick = { onAppInfo(app) },
+                Column(Modifier.onSizeChanged { onContentHeight(it.height) }) {
+                    // Drag handle: also hints that swiping down closes it.
+                    Box(
+                        Modifier
+                            .align(Alignment.CenterHorizontally)
+                            .padding(top = 16.dp, bottom = 8.dp)
+                            .size(width = 32.dp, height = 4.dp)
+                            .background(colors.onSurfaceVariant.copy(alpha = 0.4f), CircleShape),
+                    )
+                    Box(
+                        Modifier
+                            .fillMaxWidth()
+                            .height(ListHeight)
+                            .padding(horizontal = 4.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        val message = when {
+                            query.isBlank() -> stringResource(R.string.type_prompt)
+                            results.isEmpty() -> stringResource(R.string.no_match)
+                            else -> null
+                        }
+                        if (message != null) {
+                            Text(
+                                message,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = colors.onSurfaceVariant,
+                                textAlign = TextAlign.Center,
                             )
                         }
+                        // Best match at the bottom, right above the search bar; more than 4 scroll.
+                        LazyColumn(Modifier.fillMaxSize(), reverseLayout = true) {
+                            itemsIndexed(results, key = { _, app -> app.key }) { index, app ->
+                                AppRow(
+                                    app = app,
+                                    isDefault = index == 0,
+                                    cachedIcon = cachedIcon,
+                                    loadIcon = loadIcon,
+                                    onClick = { onLaunch(app) },
+                                    onLongClick = { onAppInfo(app) },
+                                )
+                            }
+                        }
                     }
+                    SearchField(
+                        query = query,
+                        onQueryChange = onQueryChange,
+                        onGo = { results.firstOrNull()?.let(onLaunch) },
+                        focusRequester = focus,
+                        modifier = Modifier.padding(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 16.dp),
+                    )
                 }
-                SearchField(
-                    query = query,
-                    onQueryChange = onQueryChange,
-                    onGo = { results.firstOrNull()?.let(onLaunch) },
-                    focusRequester = focus,
-                    modifier = Modifier.padding(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 16.dp),
-                )
                 // The larger of navigation bar and keyboard, never both (stacking them overshot).
                 Spacer(Modifier.windowInsetsBottomHeight(WindowInsets.navigationBars.union(WindowInsets.ime)))
+                Spacer(Modifier.height(SheetOverscroll))
             }
         }
     }

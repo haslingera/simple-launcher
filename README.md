@@ -4,11 +4,13 @@ A minimal Android home screen built to reduce screen time.
 
 - **Home:** just your wallpaper, with the time, date and weather centred above a quiet
   "swipe up to search apps" hint. No icons, no app drawer, no widgets.
-- **Swipe up:** a Material bottom sheet with the search bar follows your finger up and
-  rides on the keyboard; the wallpaper dims, and the clock and weather move to the
-  middle of the space above the sheet.
-- **Type:** matching apps appear above the Material 3 search bar as list items, icon on
-  the left, best match closest to your thumb. An empty search shows **no apps at all**.
+- **Swipe up:** the clock and hint stretch up a little, held back like a rubber band.
+  Pull far enough and the hint disappears with a haptic tick; let go and a fixed-height
+  Material bottom sheet slides up with a slight bounce, at the speed of your swipe (a
+  quick flick opens it straight away). The clock and weather shrink and settle in the
+  middle of the space above it.
+- **Type:** matching apps appear in the sheet as list items, icon on the left, best match
+  right above the search bar. Four fit; more scroll. An empty search shows **no apps**.
 - The top match is highlighted: pressing **Enter/Go** opens it. When only one app
   matches, it opens on its own. Long-press a result for app info.
 - Back, swiping down, the home button, or tapping empty space closes the search; the

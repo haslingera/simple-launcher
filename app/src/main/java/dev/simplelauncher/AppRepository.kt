@@ -86,7 +86,7 @@ class AppRepository(private val context: Context) {
  * Returns apps matching [query], best matches first. An empty query matches nothing,
  * on purpose: there is no app list to scroll through.
  */
-fun searchApps(apps: List<AppEntry>, query: String, limit: Int = 6): List<AppEntry> {
+fun searchApps(apps: List<AppEntry>, query: String, limit: Int = 30): List<AppEntry> {
     val q = normalize(query.trim())
     if (q.isEmpty()) return emptyList()
     return apps
