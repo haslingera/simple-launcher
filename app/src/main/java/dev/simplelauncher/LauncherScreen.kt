@@ -297,15 +297,25 @@ fun LauncherScreen(
         }
     }
 
-    // Close the search the moment the keyboard *starts* to hide (e.g. on back), not when it is
-    // gone, so the background clears while the keyboard slides away. Opening needs the keyboard
-    // to have appeared first, otherwise this would close the search before it is shown.
-    var imeWasShown by remember { mutableStateOf(false) }
-    LaunchedEffect(imeTargetBottom > 0, searchOpen) {
-        when {
-            !searchOpen -> imeWasShown = false
-            imeTargetBottom > 0 -> imeWasShown = true
-            imeWasShown && !launching -> close()
+    // While the search is open, the background follows the keyboard: as it slides down (back,
+    // or a predictive back swipe still in progress) the background fades with it, and if the
+    // swipe is cancelled and the keyboard comes back up, so does the background. The search
+    // only closes once the keyboard is fully gone.
+    val liveImeNow by rememberUpdatedState(WindowInsets.ime.getBottom(density).toFloat())
+    LaunchedEffect(searchOpen) {
+        if (!searchOpen) return@LaunchedEffect
+        var shown = false
+        snapshotFlow { liveImeNow }.collect { live ->
+            val full = keyboardHeight
+            if (full <= 0f || launching) return@collect
+            if (!shown) {
+                // Wait until the keyboard is fully up before following it.
+                if (live >= full * 0.95f) shown = true
+                return@collect
+            }
+            if (progress.isRunning) return@collect
+            progress.snapTo((live / full).coerceIn(0f, 1f))
+            if (live <= 0f) close(animate = false)
         }
     }
 
@@ -504,7 +514,9 @@ fun LauncherScreen(
                 .graphicsLayer {
                     val p = progress.value.coerceIn(0f, 1f)
                     translationY = -band(pullValue()) * CARDS_LEAD - p * 24.dp.toPx()
-                    alpha = (1f - p * 1.6f).coerceIn(0f, 1f)
+                    // Hidden for as long as the search is open (also while the keyboard follows a
+                    // back swipe down), so they only come back once it is fully closed.
+                    alpha = if (searchOpen) 0f else (1f - p * 1.6f).coerceIn(0f, 1f)
                     val scale = 1f - p * 0.04f
                     scaleX = scale
                     scaleY = scale
