@@ -136,6 +136,7 @@ import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.animation.core.animate
 import kotlinx.coroutines.flow.first
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.animation.core.AnimationState
 import androidx.compose.animation.core.animateDecay
 import androidx.compose.animation.rememberSplineBasedDecay
@@ -328,6 +329,8 @@ fun LauncherScreen(
     }
     // How far the bar is raised by its own spring (px above home), see ownLift().
     val barSpring = remember { Animatable(0f) }
+    var closeKick by remember { mutableIntStateOf(0) }
+    var closeBounce by remember { mutableStateOf(false) }
     var keyboardHeight by remember { mutableFloatStateOf(0f) }
     if (restingKeyboard > 0f) keyboardHeight = restingKeyboard
     else if (imeTargetBottom > 0) keyboardHeight = imeTargetBottom.toFloat()
@@ -338,6 +341,9 @@ fun LauncherScreen(
     val homeInset = BarGap + with(density) { navBarHeight.toDp() }
 
     fun open(durationMs: Int) {
+        // Reopened right after closing: the field may still hold its focus, so focusing it
+        // again would not bring the keyboard back. Ask for it directly.
+        if (fieldFocused) keyboard?.show()
         // The bar springs up to its spot on the keyboard (once the keyboard's height is known).
         if (restingKeyboard > 0f) scope.launch { barSpring.animateTo(maxOf(navBarHeight, restingKeyboard) - navBarHeight, BarSpring) }
         searchOpen = true
@@ -348,11 +354,13 @@ fun LauncherScreen(
         release(durationMs)
     }
 
-    fun close(durationMs: Int = CLOSE_MS, animate: Boolean = true) {
+    fun close(durationMs: Int = CLOSE_MS, animate: Boolean = true, bounce: Boolean = animate) {
         searchOpen = false
         keyboardLeaving = false
-        // The bar springs back down, a little past home, and settles.
-        scope.launch { if (animate) barSpring.animateTo(0f, BarSpring) else barSpring.snapTo(0f) }
+        // The bar rides down on the keyboard and springs past home at the end (see the closing
+        // effect below); without a bounce it simply goes home.
+        closeBounce = bounce
+        closeKick++
         closingWithKeyboard = animate
         launching = false
         vm.setQuery("")
@@ -443,9 +451,41 @@ fun LauncherScreen(
             } else {
                 // Going down: follow it, and close once it is gone.
                 progress.snapTo((live / settled).coerceIn(0f, 1f))
-                if (live <= 0f) close(animate = false)
+                if (live <= 0f) close(animate = false, bounce = true)
             }
         }
+    }
+
+    // Closing: the bar rides on the keyboard as it slides down. Near the bottom it hands over to
+    // the spring, carrying the keyboard's speed, so it dips a little below home and settles
+    // back. Holding the bar on the keyboard for the whole spring swallowed the bounce.
+    LaunchedEffect(closeKick) {
+        if (closeKick == 0) return@LaunchedEffect
+        val resting = restingKeyboard
+        if (!closeBounce || resting <= 0f) {
+            barSpring.snapTo(0f)
+            return@LaunchedEffect
+        }
+        val full = maxOf(navBarHeight, resting) - navBarHeight
+        fun raise() = maxOf(navBarHeight, minOf(liveImeNow, resting)) - navBarHeight
+        var last = raise()
+        var lastT = withFrameNanos { it }
+        val start = lastT
+        var vel = 0f
+        barSpring.snapTo(last)
+        while (last > full * 0.15f && lastT - start < 700_000_000L) {
+            val t = withFrameNanos { it }
+            if (searchOpen) return@LaunchedEffect
+            val r = raise()
+            val dt = (t - lastT) / 1e9f
+            if (dt > 0f) vel = (r - last) / dt
+            last = r
+            lastT = t
+            barSpring.snapTo(r)
+        }
+        if (searchOpen) return@LaunchedEffect
+        // Keep the dip close to the mock-up's (about 4%), however fast the keyboard was.
+        barSpring.animateTo(0f, BarSpring, initialVelocity = vel.coerceIn(-2f * full, -1.2f * full))
     }
 
     // The cards: they fade away when the search opens. Coming out of the search they ride down
