@@ -52,6 +52,15 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
     /** The chosen web search engine; null until the user picks one. */
     val engine: StateFlow<SearchEngine?> = _engine.asStateFlow()
 
+    private val _goal = MutableStateFlow(prefs.getInt("daily_goal_min", 0))
+    /** The daily screen-time goal in minutes; 0 = no goal. */
+    val goalMinutes: StateFlow<Int> = _goal.asStateFlow()
+
+    fun setGoal(minutes: Int) {
+        prefs.edit().putInt("daily_goal_min", minutes).apply()
+        _goal.value = minutes
+    }
+
     fun setEngine(engine: SearchEngine) {
         prefs.edit().putString("search_engine", engine.name).apply()
         _engine.value = engine

@@ -3,6 +3,8 @@ package dev.simplelauncher
 import android.text.format.DateFormat
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.material3.AlertDialog
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.TextButton
 import androidx.compose.foundation.layout.PaddingValues
@@ -194,7 +196,11 @@ private fun durationFor(velocityDpPerMs: Float, distanceDp: Float): Int {
 /** "2h 14m", "14m". */
 private fun formatDuration(ms: Long): String {
     val minutes = ms / 60_000
-    return if (minutes >= 60) "${minutes / 60}h ${minutes % 60}m" else "${minutes}m"
+    return when {
+        minutes < 60 -> "${minutes}m"
+        minutes % 60 == 0L -> "${minutes / 60}h"
+        else -> "${minutes / 60}h ${minutes % 60}m"
+    }
 }
 
 @OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
@@ -243,6 +249,9 @@ fun LauncherScreen(
     val weather by vm.weather.collectAsStateWithLifecycle()
     val engine by vm.engine.collectAsStateWithLifecycle()
     val screenTime by vm.screenTime.collectAsStateWithLifecycle()
+    val goalMinutes by vm.goalMinutes.collectAsStateWithLifecycle()
+    var settingsOpen by remember { mutableStateOf(false) }
+    var goalPickerOpen by remember { mutableStateOf(false) }
 
     // The engine picker: null = hidden, "" = opened from the home screen, else a search to run
     // once an engine is picked (first web search).
@@ -326,23 +335,26 @@ fun LauncherScreen(
     // swipe is cancelled and the keyboard comes back up, so does the background. The search
     // only closes once the keyboard is fully gone.
     val liveImeNow by rememberUpdatedState(WindowInsets.ime.getBottom(density).toFloat())
+    val imeTargetNow by rememberUpdatedState(imeTargetBottom.toFloat())
     LaunchedEffect(searchOpen) {
         if (!searchOpen) return@LaunchedEffect
-        // The keyboard's real height once up (the announced target can differ slightly, which
-        // made the background snap to ~90% right at the end of opening).
-        var peak = 0f
-        snapshotFlow { liveImeNow }.collect { live ->
+        // The keyboard's settled height. Some keyboards overshoot while sliding in and then settle
+        // a little lower; measuring against the overshoot made the background dip for a frame
+        // right after opening (a visible colour flicker). So only a height the keyboard has come
+        // to rest at counts.
+        var settled = 0f
+        snapshotFlow { liveImeNow to imeTargetNow }.collect { (live, target) ->
             if (launching) return@collect
-            if (live > peak) peak = live
-            if (peak <= 0f || progress.isRunning) return@collect
-            when {
-                // Up (or back up after a cancelled back swipe): fully shown.
-                live >= peak * 0.98f -> if (progress.value != 1f) progress.snapTo(1f)
+            if (target > 0f && kotlin.math.abs(live - target) < 2f) settled = live
+            if (settled <= 0f || progress.isRunning) return@collect
+            val hiding = target <= 0f || live < settled * 0.85f
+            if (!hiding) {
+                // Up, still settling, or back up after a cancelled back swipe: fully shown.
+                if (progress.value != 1f) progress.snapTo(1f)
+            } else {
                 // Going down: follow it, and close once it is gone.
-                else -> {
-                    progress.snapTo((live / peak).coerceIn(0f, 1f))
-                    if (live <= 0f) close(animate = false)
-                }
+                progress.snapTo((live / settled).coerceIn(0f, 1f))
+                if (live <= 0f) close(animate = false)
             }
         }
     }
@@ -405,12 +417,12 @@ fun LauncherScreen(
             .onSizeChanged { rootHeight = it.height.toFloat() }
             // Searching: a solid surface colour from the palette fades in over the wallpaper.
             .background(colors.surface.copy(alpha = progress.value.coerceIn(0f, 1f)))
-            // Long-press the home screen for the (only) setting: the web search engine.
+            // Long-press the home screen for the settings: web search engine and daily goal.
             .pointerInput(searchOpen) {
                 if (searchOpen) return@pointerInput
                 detectTapGestures(onLongPress = {
                     view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
-                    pickerFor = ""
+                    settingsOpen = true
                 })
             }
             .pointerInput(searchOpen) {
@@ -507,6 +519,7 @@ fun LauncherScreen(
                         style = MaterialTheme.typography.bodyMedium,
                         color = colors.onSurfaceVariant,
                     )
+                    if (goalMinutes > 0) GoalProgress(ms, goalMinutes)
                 }
             }
         }
@@ -568,6 +581,26 @@ fun LauncherScreen(
                 .graphicsLayer { translationY = -band(pullValue()) * CARDS_LEAD },
             pop = { i -> pops[i].value },
             visible = { cardsVisible.value },
+        )
+    }
+
+    if (settingsOpen) {
+        SettingsDialog(
+            engine = engine,
+            goalMinutes = goalMinutes,
+            onEngine = { settingsOpen = false; pickerFor = "" },
+            onGoal = { settingsOpen = false; goalPickerOpen = true },
+            onDismiss = { settingsOpen = false },
+        )
+    }
+    if (goalPickerOpen) {
+        OptionPicker(
+            title = stringResource(R.string.goal_title),
+            options = GoalOptions,
+            label = { if (it == 0) stringResource(R.string.goal_off) else formatDuration(it * 60_000L) },
+            selected = goalMinutes,
+            onPick = { vm.setGoal(it); goalPickerOpen = false },
+            onDismiss = { goalPickerOpen = false },
         )
     }
 
@@ -1247,30 +1280,103 @@ private fun SearchEnginePicker(
     current: SearchEngine?,
     onPick: (SearchEngine) -> Unit,
     onDismiss: () -> Unit,
+) = OptionPicker(title, SearchEngine.entries, { it.label }, current, onPick, onDismiss)
+
+private val GoalOptions = listOf(0, 60, 90, 120, 150, 180, 240, 300)
+
+/** Material 3 single-choice dialog. */
+@Composable
+private fun <T> OptionPicker(
+    title: String,
+    options: List<T>,
+    label: @Composable (T) -> String,
+    selected: T?,
+    onPick: (T) -> Unit,
+    onDismiss: () -> Unit,
 ) {
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(title) },
         text = {
             Column {
-                SearchEngine.entries.forEach { engine ->
+                options.forEach { option ->
                     Row(
                         Modifier
                             .fillMaxWidth()
                             .height(48.dp)
                             .clip(CircleShape)
-                            .clickable { onPick(engine) },
+                            .clickable { onPick(option) },
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        RadioButton(selected = engine == current, onClick = { onPick(engine) })
+                        RadioButton(selected = option == selected, onClick = { onPick(option) })
                         Spacer(Modifier.width(8.dp))
-                        Text(engine.label, style = MaterialTheme.typography.bodyLarge)
+                        Text(label(option), style = MaterialTheme.typography.bodyLarge)
                     }
                 }
             }
         },
         confirmButton = {},
         dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(android.R.string.cancel)) } },
+    )
+}
+
+/** Long-press settings: the search engine and the daily screen-time goal. */
+@Composable
+private fun SettingsDialog(
+    engine: SearchEngine?,
+    goalMinutes: Int,
+    onEngine: () -> Unit,
+    onGoal: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.settings_title)) },
+        text = {
+            Column {
+                ListItem(
+                    headlineContent = { Text(stringResource(R.string.engine_title)) },
+                    supportingContent = { Text(engine?.label ?: stringResource(R.string.not_set)) },
+                    colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                    modifier = Modifier.clip(MaterialTheme.shapes.medium).clickable(onClick = onEngine),
+                )
+                ListItem(
+                    headlineContent = { Text(stringResource(R.string.goal_title)) },
+                    supportingContent = {
+                        Text(if (goalMinutes == 0) stringResource(R.string.goal_off) else formatDuration(goalMinutes * 60_000L))
+                    },
+                    colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                    modifier = Modifier.clip(MaterialTheme.shapes.medium).clickable(onClick = onGoal),
+                )
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text(stringResource(android.R.string.ok)) } },
+    )
+}
+
+/** Under the screen time while searching: a thin bar and how much is left of (or over) the goal. */
+@Composable
+private fun GoalProgress(usedMs: Long, goalMinutes: Int) {
+    val colors = MaterialTheme.colorScheme
+    val goalMs = goalMinutes * 60_000L
+    val over = usedMs > goalMs
+    Spacer(Modifier.height(16.dp))
+    LinearProgressIndicator(
+        progress = { (usedMs.toFloat() / goalMs).coerceIn(0f, 1f) },
+        modifier = Modifier.width(160.dp).height(4.dp),
+        color = colors.primary,
+        trackColor = colors.surfaceContainerHighest,
+        strokeCap = StrokeCap.Round,
+        gapSize = 0.dp,
+        drawStopIndicator = {},
+    )
+    Spacer(Modifier.height(8.dp))
+    val goal = formatDuration(goalMs)
+    Text(
+        if (over) stringResource(R.string.goal_over, formatDuration(usedMs - goalMs), goal)
+        else stringResource(R.string.goal_left, formatDuration(goalMs - usedMs), goal),
+        style = MaterialTheme.typography.labelLarge,
+        color = if (over) colors.primary else colors.onSurfaceVariant,
     )
 }
 
