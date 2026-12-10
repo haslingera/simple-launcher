@@ -27,7 +27,10 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imeAnimationTarget
-import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.union
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -263,7 +266,7 @@ private fun HomeContent(
         Spacer(Modifier.weight(1f))
         Text(
             timeText,
-            style = type.displayLarge.copy(fontWeight = FontWeight.Medium),
+            style = type.displayLarge.copy(fontWeight = FontWeight.Bold),
             color = onWallpaper,
         )
         Text(
@@ -319,8 +322,9 @@ private fun SearchContent(
         Modifier
             .fillMaxSize()
             .statusBarsPadding()
-            .navigationBarsPadding()
-            .imePadding()
+            // The larger of navigation bar and keyboard, never both: stacking the two paddings
+            // overshot by the nav-bar height while the keyboard slid in, then snapped back.
+            .windowInsetsPadding(WindowInsets.navigationBars.union(WindowInsets.ime))
             // Swipe down anywhere closes the search. Taps still reach the results.
             .pointerInput(Unit) {
                 var dragged = 0f
@@ -378,7 +382,7 @@ private fun SearchContent(
             onGo = { results.firstOrNull()?.let(onLaunch) },
             focusRequester = focus,
             // Same gap to the keyboard as to the screen edges.
-            modifier = Modifier.padding(start = 12.dp, end = 12.dp, top = 4.dp, bottom = 12.dp),
+            modifier = Modifier.padding(start = 12.dp, end = 12.dp, top = 4.dp, bottom = 16.dp),
         )
     }
 }

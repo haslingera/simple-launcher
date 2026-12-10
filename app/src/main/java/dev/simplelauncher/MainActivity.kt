@@ -108,12 +108,15 @@ class MainActivity : ComponentActivity() {
         wm.addOnColorsChangedListener(listener, Handler(Looper.getMainLooper()))
     }
 
-    private fun isLight(colors: WallpaperColors): Boolean =
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            colors.colorHints and WallpaperColors.HINT_SUPPORTS_DARK_TEXT != 0
-        } else {
-            colors.primaryColor.luminance() > 0.5f
-        }
+    /**
+     * Light text is preferred; dark text only on clearly light wallpapers. (Android's own
+     * "supports dark text" hint already fires for mid greys, where white still reads better.)
+     * Above 0.4 relative luminance, white falls under ~2.3:1 contrast while near-black is ~9:1.
+     */
+    private fun isLight(colors: WallpaperColors): Boolean {
+        val tones = listOfNotNull(colors.primaryColor, colors.secondaryColor, colors.tertiaryColor)
+        return tones.map { it.luminance() }.average() > 0.4
+    }
 
     /** Dark status/navigation bar icons on a light wallpaper, light ones once the search dims it. */
     private fun updateSystemBars() {
