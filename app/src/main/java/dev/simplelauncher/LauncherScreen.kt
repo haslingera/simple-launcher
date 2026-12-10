@@ -345,9 +345,6 @@ fun LauncherScreen(
     val homeInset = BarGap + with(density) { navBarHeight.toDp() }
 
     fun open(durationMs: Int) {
-        // Reopened right after closing: the field may still hold its focus, so focusing it
-        // again would not bring the keyboard back. Ask for it directly.
-        if (fieldFocused && liveImeTop <= 0f) keyboard?.show()
         // The bar springs up to its spot on the keyboard (once the keyboard's height is known).
         if (restingKeyboard > 0f) scope.launch { barSpring.animateTo(maxOf(navBarHeight, restingKeyboard) - navBarHeight, BarSpring) }
         searchOpen = true
@@ -993,11 +990,22 @@ private fun SearchContent(
     val focus = remember { FocusRequester() }
     val keyboard = LocalSoftwareKeyboardController.current
     val focusManager = LocalFocusManager.current
+    val imeShowingNow by rememberUpdatedState(imeShowing)
     LaunchedEffect(open) {
         if (open) {
             // Focusing the field brings the keyboard up by itself. Asking for it again can
             // restart its slide-in (a jump), so don't.
             focus.requestFocus()
+            // But reopened right after closing, the field may still hold its focus, and then
+            // nothing brings the keyboard back (the search sat open without one). If no
+            // keyboard has started coming up after a moment, focus the field afresh.
+            repeat(3) {
+                delay(300)
+                if (imeShowingNow) return@LaunchedEffect
+                focusManager.clearFocus(force = true)
+                focus.requestFocus()
+                keyboard?.show()
+            }
         }
     }
     // Let go of the field only once the keyboard is fully gone (dropping it earlier made the
