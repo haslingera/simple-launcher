@@ -9,8 +9,13 @@ A minimal Android home screen built to reduce screen time.
   Material bottom sheet slides up with a slight bounce, at the speed of your swipe (a
   quick flick opens it straight away). The clock and weather shrink and settle in the
   middle of the space above it.
-- **Type:** matching apps appear in the sheet as list items, icon on the left, best match
-  right above the search bar. Four fit; more scroll. An empty search shows **no apps**.
+- **Type:** matching apps appear above the search bar, icon on the left, best match
+  right above the bar. 4.5 rows show (the top half-row fades out); more scroll behind the
+  bar. An empty search shows **no apps**.
+- **Search the web:** once you type, a "Search <engine> for …" row opens your query in
+  your default browser. It is the Enter action when no app matches. The first time, you
+  pick the engine (Google, DuckDuckGo, Bing, Ecosia, Brave Search, Startpage); long-press
+  the home screen to change it.
 - The top match is highlighted: pressing **Enter/Go** opens it. When only one app
   matches, it opens on its own. Long-press a result for app info.
 - Back, swiping down, the home button, or tapping empty space closes the search; the

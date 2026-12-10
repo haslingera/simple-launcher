@@ -1,6 +1,15 @@
 package dev.simplelauncher
 
 import android.text.format.DateFormat
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.RadioButton
+import androidx.compose.material3.TextButton
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.CompositingStrategy
 import android.os.Build
 import android.view.HapticFeedbackConstants
 import androidx.compose.animation.core.animateFloatAsState
@@ -126,10 +135,13 @@ private val ArmDistance = 130.dp
 private const val CLOCK_LEAD = 1.25f
 private const val CLOCK_OPEN_SCALE = 0.6f
 
-/** Result rows visible at once; more scroll. */
-private const val VISIBLE_ROWS = 4
+/** 4.5 rows visible: the top half-row fades out, showing that there is more to scroll to. */
 private val RowHeight = 60.dp
-private val ListHeight = RowHeight * VISIBLE_ROWS
+private val ListHeight = RowHeight * 4.5f
+private val FadeHeight = RowHeight / 2
+
+/** Search bar (56dp) plus its 8dp gap above and 16dp gap to the keyboard. */
+private val BarBlock = 80.dp
 
 /** Extra sheet below the screen edge, so the opening bounce never shows a gap under it. */
 private val SheetOverscroll = 64.dp
@@ -170,6 +182,11 @@ fun LauncherScreen(
     val query by vm.query.collectAsStateWithLifecycle()
     val results by vm.results.collectAsStateWithLifecycle()
     val weather by vm.weather.collectAsStateWithLifecycle()
+    val engine by vm.engine.collectAsStateWithLifecycle()
+
+    // The engine picker: null = hidden, "" = opened from the home screen, else a search to run
+    // once an engine is picked (first web search).
+    var pickerFor by remember { mutableStateOf<String?>(null) }
 
     val currentProgressCallback by rememberUpdatedState(onBackdropProgress)
     LaunchedEffect(Unit) {
@@ -188,7 +205,7 @@ fun LauncherScreen(
     val navBarHeight = WindowInsets.navigationBars.getBottom(density).toFloat()
 
     fun sheetFinalHeight(): Float {
-        val content = if (sheetContentHeight > 0f) sheetContentHeight else with(density) { (ListHeight + 108.dp).toPx() }
+        val content = if (sheetContentHeight > 0f) sheetContentHeight else with(density) { (ListHeight + BarBlock).toPx() }
         val bottom = maxOf(navBarHeight, if (keyboardHeight > 0f) keyboardHeight else rootHeight * 0.38f)
         return content + bottom
     }
@@ -209,6 +226,18 @@ fun LauncherScreen(
         scope.launch {
             if (animate) progress.animateTo(0f, tween(durationMs, easing = Emphasized)) else progress.snapTo(0f)
         }
+    }
+
+    fun searchTheWeb() {
+        val text = query.trim()
+        if (text.isEmpty()) return
+        val chosen = engine
+        if (chosen == null) {
+            pickerFor = text
+            return
+        }
+        launching = true
+        if (!vm.searchWeb(chosen, text)) launching = false
     }
 
     fun launchApp(app: AppEntry) {
@@ -250,9 +279,9 @@ fun LauncherScreen(
     BackHandler(enabled = searchOpen) { close() }
     BackHandler(enabled = !searchOpen) { /* Home has nowhere to go back to. */ }
 
-    // The wallpaper only dims (no blur) behind the sheet; a light one dims more so the clock,
-    // which stays visible above the sheet, keeps its contrast.
-    val maxDim = if (wallpaperColors.isLight) 0.5f else 0.3f
+    // No container behind the results: the dimmed wallpaper is their background, so it dims
+    // enough for the light text to read, more on a light wallpaper.
+    val maxDim = if (wallpaperColors.isLight) 0.6f else 0.4f
     val scrim = MaterialTheme.colorScheme.scrim
 
     val bandMaxPx = with(density) { BandMax.toPx() }
@@ -270,6 +299,14 @@ fun LauncherScreen(
             .fillMaxSize()
             .onSizeChanged { rootHeight = it.height.toFloat() }
             .background(scrim.copy(alpha = progress.value.coerceIn(0f, 1f) * maxDim))
+            // Long-press the home screen for the (only) setting: the web search engine.
+            .pointerInput(searchOpen) {
+                if (searchOpen) return@pointerInput
+                detectTapGestures(onLongPress = {
+                    view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+                    pickerFor = ""
+                })
+            }
             .pointerInput(searchOpen) {
                 if (searchOpen) return@pointerInput
                 val armAt = ArmDistance.toPx()
@@ -277,9 +314,7 @@ fun LauncherScreen(
                 val velocity = VelocityTracker()
                 var total = 0f
                 var shadeOpened = false
-                fun setArmed(value: Boolean) {
-                    if (value == armed) return
-                    armed = value
+                fun tick(value: Boolean) {
                     val feedback = when {
                         Build.VERSION.SDK_INT >= 34 && value -> HapticFeedbackConstants.GESTURE_THRESHOLD_ACTIVATE
                         Build.VERSION.SDK_INT >= 34 -> HapticFeedbackConstants.GESTURE_THRESHOLD_DEACTIVATE
@@ -287,6 +322,11 @@ fun LauncherScreen(
                         else -> HapticFeedbackConstants.CLOCK_TICK
                     }
                     view.performHapticFeedback(feedback)
+                }
+                fun setArmed(value: Boolean) {
+                    if (value == armed) return
+                    armed = value
+                    tick(value)
                 }
                 detectVerticalDragGestures(
                     onDragStart = {
@@ -299,6 +339,8 @@ fun LauncherScreen(
                         val v = -velocity.calculateVelocity().y / density.density / 1000f
                         val opens = armed || (v > 1.2f && total > 30.dp.toPx())
                         if (opens) {
+                            // A quick flick opens without reaching the threshold: tick now instead.
+                            if (!armed) tick(true)
                             open(durationFor(v, sheetFinalHeight() / density.density))
                         } else {
                             val ms = durationFor(v, 60f) + 140
@@ -366,12 +408,30 @@ fun LauncherScreen(
                 onQueryChange = vm::setQuery,
                 onLaunch = ::launchApp,
                 onAppInfo = vm::openAppInfo,
+                engine = engine,
+                onSearchWeb = ::searchTheWeb,
                 onDismiss = { velocityDpPerMs ->
                     if (velocityDpPerMs == null) close()
                     else close(durationFor(velocityDpPerMs, sheetFinalHeight() / density.density))
                 },
             )
         }
+    }
+
+    pickerFor?.let { pending ->
+        SearchEnginePicker(
+            title = stringResource(if (pending.isEmpty()) R.string.engine_title else R.string.engine_first_title),
+            current = engine,
+            onPick = { picked ->
+                vm.setEngine(picked)
+                pickerFor = null
+                if (pending.isNotEmpty()) {
+                    launching = true
+                    if (!vm.searchWeb(picked, pending)) launching = false
+                }
+            },
+            onDismiss = { pickerFor = null },
+        )
     }
 }
 
@@ -465,6 +525,8 @@ private fun SearchContent(
     onQueryChange: (String) -> Unit,
     onLaunch: (AppEntry) -> Unit,
     onAppInfo: (AppEntry) -> Unit,
+    engine: SearchEngine?,
+    onSearchWeb: () -> Unit,
     /** Called with the swipe's downward speed in dp/ms, or null for a tap or key. */
     onDismiss: (Float?) -> Unit,
 ) {
@@ -514,79 +576,89 @@ private fun SearchContent(
                 ),
         )
 
-        // A Material 3 bottom sheet of fixed height (room for 4 results), so nothing above it moves
-        // while you type. It reaches behind the keyboard, so it rides up with it.
-        Surface(
-            shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
-            color = colors.surfaceContainerLow,
-            modifier = Modifier
+        // No container: the results and search bar slide up together over the dimmed wallpaper.
+        // Fixed height (4.5 rows), so nothing above moves while you type; it reaches behind the
+        // keyboard, so it rides up with it.
+        Column(
+            Modifier
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth()
                 .then(sheetModifier),
         ) {
-            Column {
-                Column(Modifier.onSizeChanged { onContentHeight(it.height) }) {
-                    // Drag handle: also hints that swiping down closes it.
-                    Box(
-                        Modifier
-                            .align(Alignment.CenterHorizontally)
-                            .padding(top = 16.dp, bottom = 8.dp)
-                            .size(width = 32.dp, height = 4.dp)
-                            .background(colors.onSurfaceVariant.copy(alpha = 0.4f), CircleShape),
-                    )
-                    Box(
-                        Modifier
-                            .fillMaxWidth()
-                            .height(ListHeight)
-                            .padding(horizontal = 4.dp),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        val message = when {
-                            query.isBlank() -> stringResource(R.string.type_prompt)
-                            results.isEmpty() -> stringResource(R.string.no_match)
-                            else -> null
-                        }
-                        if (message != null) {
-                            Text(
-                                message,
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = colors.onSurfaceVariant,
-                                textAlign = TextAlign.Center,
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .height(ListHeight + BarBlock)
+                    .onSizeChanged { onContentHeight(it.height) },
+            ) {
+                // Best match at the bottom, right above the search bar. The list runs down behind
+                // the bar (it stops at the bar's bottom edge), so rows scroll away under it, and
+                // its top half-row fades out.
+                LazyColumn(
+                    reverseLayout = true,
+                    contentPadding = PaddingValues(bottom = BarBlock - 16.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(ListHeight + BarBlock - 16.dp)
+                        .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+                        .drawWithContent {
+                            drawContent()
+                            drawRect(
+                                brush = Brush.verticalGradient(
+                                    0f to Color.Transparent,
+                                    FadeHeight.toPx() / size.height to Color.Black,
+                                ),
+                                blendMode = BlendMode.DstIn,
+                            )
+                        },
+                ) {
+                    itemsIndexed(results, key = { _, app -> app.key }) { index, app ->
+                        AppRow(
+                            app = app,
+                            isDefault = index == 0,
+                            cachedIcon = cachedIcon,
+                            loadIcon = loadIcon,
+                            onClick = { onLaunch(app) },
+                            onLongClick = { onAppInfo(app) },
+                        )
+                    }
+                    // Last item, so it sits above the apps: search the web for what was typed.
+                    // It is the highlighted (Enter) row only when no app matches.
+                    if (query.isNotBlank()) {
+                        item(key = "web") {
+                            WebSearchRow(
+                                query = query.trim(),
+                                engine = engine,
+                                isDefault = results.isEmpty(),
+                                onClick = onSearchWeb,
                             )
                         }
-                        // Best match at the bottom, right above the search bar; more than 4 scroll.
-                        LazyColumn(Modifier.fillMaxSize(), reverseLayout = true) {
-                            itemsIndexed(results, key = { _, app -> app.key }) { index, app ->
-                                AppRow(
-                                    app = app,
-                                    isDefault = index == 0,
-                                    cachedIcon = cachedIcon,
-                                    loadIcon = loadIcon,
-                                    onClick = { onLaunch(app) },
-                                    onLongClick = { onAppInfo(app) },
-                                )
-                            }
-                        }
                     }
-                    SearchField(
-                        query = query,
-                        onQueryChange = onQueryChange,
-                        onGo = { results.firstOrNull()?.let(onLaunch) },
-                        focusRequester = focus,
-                        modifier = Modifier.padding(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 16.dp),
-                    )
                 }
-                // The larger of navigation bar and keyboard, never both (stacking them overshot).
-                Spacer(Modifier.windowInsetsBottomHeight(WindowInsets.navigationBars.union(WindowInsets.ime)))
-                Spacer(Modifier.height(SheetOverscroll))
+                SearchField(
+                    query = query,
+                    onQueryChange = onQueryChange,
+                    onGo = {
+                        val top = results.firstOrNull()
+                        if (top != null) onLaunch(top) else if (query.isNotBlank()) onSearchWeb()
+                    },
+                    focusRequester = focus,
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .padding(start = 12.dp, end = 12.dp, bottom = 16.dp),
+                )
             }
+            // The larger of navigation bar and keyboard, never both (stacking them overshot).
+            Spacer(Modifier.windowInsetsBottomHeight(WindowInsets.navigationBars.union(WindowInsets.ime)))
+            Spacer(Modifier.height(SheetOverscroll))
         }
     }
 }
 
 /**
- * One result, as a Material 3 one-line list item with the app icon leading, lined up under
- * the search bar's icon. The top match ([isDefault]) sits on a tonal pill: Enter opens it.
+ * One result row, as wide as the search bar below it. The icon has the same 8dp gap on its
+ * left, top and bottom, which puts it right under the search icon. The top match
+ * ([isDefault]) sits on a tonal pill: Enter opens it.
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -603,23 +675,101 @@ private fun AppRow(
     val icon by produceState(cachedIcon(app), app.key) {
         if (value == null) value = loadIcon(app, iconPx)
     }
-    ListItem(
-        headlineContent = {
-            Text(app.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        },
-        leadingContent = {
-            Box(Modifier.size(IconSize)) {
-                icon?.let { Image(it, contentDescription = null, modifier = Modifier.size(IconSize)) }
+    Row(
+        Modifier
+            .padding(horizontal = 12.dp, vertical = 2.dp)
+            .fillMaxWidth()
+            .height(IconSize + IconInset * 2)
+            .clip(CircleShape)
+            .background(if (isDefault) colors.secondaryContainer else Color.Transparent)
+            .combinedClickable(onClick = onClick, onLongClick = onLongClick)
+            .padding(start = IconInset, end = 16.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(Modifier.size(IconSize)) {
+            icon?.let { Image(it, contentDescription = null, modifier = Modifier.size(IconSize)) }
+        }
+        Spacer(Modifier.width(16.dp))
+        Text(
+            app.label,
+            style = MaterialTheme.typography.bodyLarge,
+            color = if (isDefault) colors.onSecondaryContainer else colors.onSurface,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+/** "Search <engine> for "…"": opens the browser on the chosen engine (asks which, the first time). */
+@Composable
+private fun WebSearchRow(query: String, engine: SearchEngine?, isDefault: Boolean, onClick: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    val label = stringResource(
+        R.string.search_web,
+        engine?.label ?: stringResource(R.string.the_web),
+        query,
+    )
+    Row(
+        Modifier
+            .padding(horizontal = 12.dp, vertical = 2.dp)
+            .fillMaxWidth()
+            .height(IconSize + IconInset * 2)
+            .clip(CircleShape)
+            .background(if (isDefault) colors.secondaryContainer else Color.Transparent)
+            .clickable(onClick = onClick)
+            .padding(start = IconInset, end = 16.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            Modifier
+                .size(IconSize)
+                .background(colors.surfaceContainerHigh, CircleShape),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(Icons.Filled.Search, contentDescription = null, tint = colors.onSurface)
+        }
+        Spacer(Modifier.width(16.dp))
+        Text(
+            label,
+            style = MaterialTheme.typography.bodyLarge,
+            color = if (isDefault) colors.onSecondaryContainer else colors.onSurface,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+/** Material 3 dialog for choosing the web search engine. */
+@Composable
+private fun SearchEnginePicker(
+    title: String,
+    current: SearchEngine?,
+    onPick: (SearchEngine) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(title) },
+        text = {
+            Column {
+                SearchEngine.entries.forEach { engine ->
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .height(48.dp)
+                            .clip(CircleShape)
+                            .clickable { onPick(engine) },
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        RadioButton(selected = engine == current, onClick = { onPick(engine) })
+                        Spacer(Modifier.width(8.dp))
+                        Text(engine.label, style = MaterialTheme.typography.bodyLarge)
+                    }
+                }
             }
         },
-        colors = ListItemDefaults.colors(
-            containerColor = if (isDefault) colors.secondaryContainer else Color.Transparent,
-            headlineColor = if (isDefault) colors.onSecondaryContainer else colors.onSurface,
-        ),
-        modifier = Modifier
-            .padding(vertical = 2.dp)
-            .clip(CircleShape)
-            .combinedClickable(onClick = onClick, onLongClick = onLongClick),
+        confirmButton = {},
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(android.R.string.cancel)) } },
     )
 }
 
@@ -663,3 +813,4 @@ private fun SearchField(
 }
 
 private val IconSize = 40.dp
+private val IconInset = 8.dp

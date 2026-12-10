@@ -2,6 +2,8 @@
     <string name="app_name">Simple Launcher</string>
     <string name="swipe_hint">Swipe up to search apps</string>
     <string name="search_placeholder">Search apps</string>
-    <string name="no_match">No matching apps</string>
-    <string name="type_prompt">Start typing to find an app</string>
+    <string name="search_web">Search %1$s for “%2$s”</string>
+    <string name="the_web">the web</string>
+    <string name="engine_title">Search engine</string>
+    <string name="engine_first_title">Search the web with</string>
 </resources>

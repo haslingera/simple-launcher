@@ -30,6 +30,20 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
     private val _weather = MutableStateFlow(weatherRepo.cached())
     val weather: StateFlow<Weather?> = _weather.asStateFlow()
 
+    private val prefs = app.getSharedPreferences("launcher", android.content.Context.MODE_PRIVATE)
+    private val _engine = MutableStateFlow(
+        prefs.getString("search_engine", null)?.let { name -> SearchEngine.entries.firstOrNull { it.name == name } }
+    )
+    /** The chosen web search engine; null until the user picks one. */
+    val engine: StateFlow<SearchEngine?> = _engine.asStateFlow()
+
+    fun setEngine(engine: SearchEngine) {
+        prefs.edit().putString("search_engine", engine.name).apply()
+        _engine.value = engine
+    }
+
+    fun searchWeb(engine: SearchEngine, query: String): Boolean = searchWeb(getApplication(), engine, query)
+
     private var weatherJob: Job? = null
     private val stopWatching: () -> Unit
 
