@@ -928,14 +928,18 @@ private fun SearchContent(
     }
     val density = LocalDensity.current
     val dismissDistance = with(density) { 56.dp.toPx() }
+    val view = LocalView.current
+    val hasResults = query.isNotBlank()
     val colors = MaterialTheme.colorScheme
 
     Box(
         Modifier
             .fillMaxSize()
-            // Swipe down anywhere closes the search, at the swipe's speed. Taps still reach the results.
-            .pointerInput(open) {
-                if (!open) return@pointerInput
+            // Swipe down closes the search, at the swipe's speed, with a haptic tick, but only
+            // while no results show (with results, a swipe down belongs to the list). Taps
+            // still reach the results.
+            .pointerInput(open, hasResults) {
+                if (!open || hasResults) return@pointerInput
                 var dragged = 0f
                 val velocity = VelocityTracker()
                 detectVerticalDragGestures(onDragStart = {
@@ -947,6 +951,10 @@ private fun SearchContent(
                     if (dragged > dismissDistance) {
                         change.consume()
                         dragged = Float.NEGATIVE_INFINITY
+                        view.performHapticFeedback(
+                            if (Build.VERSION.SDK_INT >= 34) HapticFeedbackConstants.GESTURE_THRESHOLD_ACTIVATE
+                            else HapticFeedbackConstants.CONTEXT_CLICK,
+                        )
                         onDismiss(velocity.calculateVelocity().y / density.density / 1000f)
                     }
                 }
