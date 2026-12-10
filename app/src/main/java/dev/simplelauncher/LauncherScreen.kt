@@ -23,7 +23,6 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.ui.platform.LocalView
 import kotlin.math.abs
 import kotlin.math.exp
-import kotlin.math.roundToInt
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
@@ -144,8 +143,6 @@ import androidx.compose.animation.rememberSplineBasedDecay
 import androidx.compose.ui.graphics.TransformOrigin
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
-import androidx.compose.runtime.DisposableEffect
-import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.launch
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
@@ -189,9 +186,11 @@ private val ShadeArmDistance = 96.dp
 
 /** The bar's spring when opening and closing: a little overshoot past its spot, settling
  *  softly (damping for ~4% overshoot; ~600 ms in all, as in the mock-up). */
+/** Closing's last stretch: takes over from the keyboard at its speed and dips about 4-5% past home. */
+private val DipSpring = spring<Float>(dampingRatio = 0.47f, stiffness = 700f)
 private val BarSpring = spring<Float>(dampingRatio = 0.72f, stiffness = 516f)
 
-/** The cards are fully back once the search is this close to closed (0..1 of the way). */
+/** Coming out of the search, the cards fade in over this last share of the keyboard's way down (from halfway). */
 private const val CARDS_FADE_IN = 0.5f
 
 /** Size of a folded icon at stack depth [d] (0 = front). */
@@ -255,11 +254,8 @@ fun LauncherScreen(
     val view = LocalView.current
     val colors = MaterialTheme.colorScheme
 
-    // The one motion everything follows: 0 = home, 1 = search open, on a spring (it overshoots a
-    // little past either end). The bar's lift, the keyboard (driven by us where Android allows),
-    // the background, the results and the cards are all derived from it, so they can't drift
-    // apart however quickly the search is opened and closed.
-    val pos = remember { Animatable(0f) }
+    // 0 = home, 1 = search open. Driven by animations only; while dragging, only the rubber band moves.
+    val progress = remember { Animatable(0f) }
     // How far the finger has pulled up (px). Shown through the rubber band, never 1:1.
     // While the finger is down it is plain state (set synchronously, so no update can land after
     // the release and cancel the spring-back); after release, an animation takes it back to 0.
@@ -288,12 +284,16 @@ fun LauncherScreen(
     val screenTime by vm.screenTime.collectAsStateWithLifecycle()
     val goalMinutes by vm.goalMinutes.collectAsStateWithLifecycle()
     var settingsOpen by remember { mutableStateOf(false) }
-    // Whether our search field has focus.
+    // Whether our search field has focus, and whether the bar should still ride on the keyboard
+    // after the search closed (until the keyboard is gone).
     var fieldFocused by remember { mutableStateOf(false) }
-    val fieldFocus = remember { FocusRequester() }
+    var closingWithKeyboard by remember { mutableStateOf(false) }
     // True from leaving the home screen until it is back and settled: keyboard reports in
     // between belong to other apps.
     var away by remember { mutableStateOf(false) }
+    // The keyboard is on its way down (back, swipe down) while the search is still open: the
+    // search only closes once the keyboard is gone, but the cards start popping in on the way.
+    var keyboardLeaving by remember { mutableStateOf(false) }
     var goalPickerOpen by remember { mutableStateOf(false) }
 
     // The engine picker: null = hidden, "" = opened from the home screen, else a search to run
@@ -302,7 +302,7 @@ fun LauncherScreen(
 
     val currentProgressCallback by rememberUpdatedState(onBackdropProgress)
     LaunchedEffect(Unit) {
-        snapshotFlow { pos.value.coerceIn(0f, 1f) }.collect { currentProgressCallback(it) }
+        snapshotFlow { progress.value.coerceIn(0f, 1f) }.collect { currentProgressCallback(it) }
     }
 
     // Screen time keeps counting while the launcher is visible.
@@ -329,97 +329,56 @@ fun LauncherScreen(
             restingKeyboard = liveImeTop
         }
     }
-    // Android 11+: we drive the keyboard ourselves. Older: it slides on its own and we follow.
-    val imeDriver = remember(view) { if (Build.VERSION.SDK_INT >= 30) ImeDriver(view) else null }
-    DisposableEffect(imeDriver) { onDispose { imeDriver?.finish(false) } }
-    var driverHeight by remember { mutableIntStateOf(0) }
-    val keyboardHeight = when {
-        driverHeight > 0 -> driverHeight.toFloat()
-        restingKeyboard > 0f -> restingKeyboard
-        else -> imeTargetBottom.toFloat()
-    }
+    // How far the bar is raised by its own spring (px above home), see ownLift().
+    val barSpring = remember { Animatable(0f) }
+    var closeKick by remember { mutableIntStateOf(0) }
+    var closeBounce by remember { mutableStateOf(false) }
+    // Closing: the bar stays on the keyboard until the spring takes over at the bottom.
+    var barHandedOff by remember { mutableStateOf(true) }
+    val shownLift = remember { FloatArray(1) }
+    // The keyboard's speed when a back swipe hands the close over (px/s, negative = down).
+    var closeVelocity by remember { mutableFloatStateOf(0f) }
+    var keyboardHeight by remember { mutableFloatStateOf(0f) }
+    if (restingKeyboard > 0f) keyboardHeight = restingKeyboard
+    else if (imeTargetBottom > 0) keyboardHeight = imeTargetBottom.toFloat()
     val navBarHeight = WindowInsets.navigationBars.getBottom(density).toFloat()
     val openBottom = maxOf(navBarHeight, if (keyboardHeight > 0f) keyboardHeight else rootHeight * 0.38f)
-    // How far the bar rises when the search is open (px).
-    val fullRaise = maxOf(navBarHeight, keyboardHeight) - navBarHeight
-    val fullRaiseNow by rememberUpdatedState(fullRaise)
-    val liveImeNow by rememberUpdatedState(WindowInsets.ime.getBottom(density).toFloat())
-    val imeTargetNow by rememberUpdatedState(imeTargetBottom.toFloat())
-    val keyboardHeightNow by rememberUpdatedState(keyboardHeight)
 
     // Side margin on the home screen: the same as the gap from the bar to the bottom of the screen.
     val homeInset = BarGap + with(density) { navBarHeight.toDp() }
 
-    // The running open or close. A new one replaces it and carries on from wherever (and at
-    // whatever speed) things are; the spring keeps the velocity.
-    var motion by remember { mutableStateOf<Job?>(null) }
-    // The keyboard follows the spring while we hold it.
-    LaunchedEffect(imeDriver) {
-        if (imeDriver == null) return@LaunchedEffect
-        snapshotFlow { pos.value }.collect { imeDriver.set(it) }
-    }
-
-    /** [velocity]: the finger's speed in px/s, upwards positive (0 for a tap). */
-    fun open(velocity: Float = 0f) {
+    fun open(durationMs: Int) {
+        // The bar springs up to its spot on the keyboard (once the keyboard's height is known).
+        if (restingKeyboard > 0f) scope.launch {
+            // Start from where the bar is on screen (reopening mid-close must not jump).
+            barSpring.snapTo(shownLift[0])
+            barSpring.animateTo(maxOf(navBarHeight, restingKeyboard) - navBarHeight, BarSpring)
+        }
         searchOpen = true
+        keyboardLeaving = false
+        closingWithKeyboard = false
         away = false
-        launching = false
-        release(250)
-        motion?.cancel()
-        motion = scope.launch {
-            if (imeDriver != null && !imeDriver.controlling) {
-                // Focusing the field asks for the keyboard. Wait until it is on its way (or
-                // briefly, if the field already had its focus), then take the keyboard over.
-                fieldFocus.requestFocus()
-                withTimeoutOrNull(250) { snapshotFlow { imeTargetNow > 0f }.first { it } }
-                if (imeDriver.acquire()) driverHeight = imeDriver.shownHeight
-                else keyboard?.show()
-            } else if (imeDriver == null) {
-                fieldFocus.requestFocus()
-            }
-            val v = if (fullRaiseNow > 0f) velocity / fullRaiseNow else 0f
-            pos.animateTo(1f, BarSpring, initialVelocity = if (pos.isRunning) pos.velocity else v)
-            // Settled: the system takes the keyboard back, shown.
-            imeDriver?.finish(true)
-            // Safety net: open, but no keyboard came (the field kept a stale focus). Focus afresh.
-            if (liveImeNow <= 0f && imeTargetNow <= 0f) {
-                focusManager.clearFocus(force = true)
-                fieldFocus.requestFocus()
-                keyboard?.show()
-            }
-        }
+        scope.launch { progress.animateTo(1f, tween(durationMs, easing = Bounce)) }
+        release(durationMs)
     }
 
-    /** [velocity]: the finger's speed in px/s, downwards positive (0 for back or a tap). */
-    fun close(velocity: Float = 0f) {
+    fun close(durationMs: Int = CLOSE_MS, animate: Boolean = true, bounce: Boolean = animate) {
         searchOpen = false
+        keyboardLeaving = false
+        // The bar rides down on the keyboard and springs past home at the end (see the closing
+        // effect below); without a bounce it simply goes home.
+        closeBounce = bounce
+        barHandedOff = false
+        closeKick++
+        closingWithKeyboard = animate
         launching = false
         vm.setQuery("")
-        motion?.cancel()
-        motion = scope.launch {
-            if (imeDriver != null && (liveImeNow > 0f || imeDriver.controlling)) {
-                if (imeDriver.acquire()) driverHeight = imeDriver.shownHeight
-            }
-            // Without control the keyboard goes down on its own.
-            if (imeDriver?.controlling != true) keyboard?.hide()
-            val v = if (fullRaiseNow > 0f) -velocity / fullRaiseNow else 0f
-            pos.animateTo(0f, BarSpring, initialVelocity = if (pos.isRunning) pos.velocity else v)
-            imeDriver?.finish(false)
-            // The keyboard is already hidden: dropping the focus now moves nothing.
-            focusManager.clearFocus(force = true)
-        }
-    }
-
-    /** At once, no animation: leaving the launcher. */
-    fun reset() {
-        motion?.cancel()
-        motion = null
-        searchOpen = false
-        launching = false
-        vm.setQuery("")
-        imeDriver?.finish(false)
+        // Keep the field focused while the keyboard slides out: dropping focus first made the
+        // keyboard switch to a different, taller layout mid-animation (a visible jump).
         keyboard?.hide()
-        scope.launch { pos.snapTo(0f) }
+        scope.launch {
+            if (animate) progress.animateTo(0f, tween(durationMs, easing = Emphasized)) else progress.snapTo(0f)
+        }
     }
 
     fun searchTheWeb() {
@@ -443,7 +402,8 @@ fun LauncherScreen(
 
     LaunchedEffect(resetSignal) {
         if (resetSignal > 0) {
-            reset()
+            close(animate = false)
+            closingWithKeyboard = false
             // Leaving: drop the field's focus right away, so coming back never brings the
             // keyboard (and with it the search) up on its own.
             away = true
@@ -453,6 +413,13 @@ fun LauncherScreen(
             pullAnim.snapTo(0f)
             armed = false
             forecastOpen = false
+        }
+    }
+
+    // The keyboard's height became known (or changed) while open: the spring's resting spot too.
+    LaunchedEffect(restingKeyboard) {
+        if (searchOpen && restingKeyboard > 0f && !barSpring.isRunning) {
+            barSpring.snapTo(maxOf(navBarHeight, restingKeyboard) - navBarHeight)
         }
     }
 
@@ -468,46 +435,121 @@ fun LauncherScreen(
         }
     }
 
-    // The keyboard went down without us (back is handled by the keyboard itself, also as a
-    // predictive back swipe, or its own hide key): follow it, and if it comes back up (a
-    // cancelled swipe), follow that too. Near the bottom the spring takes over at its speed.
+    // While the search is open, the background follows the keyboard: as it slides down (back,
+    // or a predictive back swipe still in progress) the background fades with it, and if the
+    // swipe is cancelled and the keyboard comes back up, so does the background. The search
+    // only closes once the keyboard is fully gone.
+    val liveImeNow by rememberUpdatedState(WindowInsets.ime.getBottom(density).toFloat())
+    val imeTargetNow by rememberUpdatedState(imeTargetBottom.toFloat())
     LaunchedEffect(searchOpen) {
         if (!searchOpen) return@LaunchedEffect
+        // The keyboard's settled height. Some keyboards overshoot while sliding in and then settle
+        // a little lower; measuring against the overshoot made the background dip for a frame
+        // right after opening (a visible colour flicker). So only a height the keyboard has come
+        // to rest at counts.
+        var settled = 0f
         var lastLive = -1f
         var lastNanos = 0L
         var speed = 0f
         snapshotFlow { liveImeNow to imeTargetNow }.collect { (live, target) ->
             val now = System.nanoTime()
-            if (lastLive >= 0f && now > lastNanos) speed = (live - lastLive) / ((now - lastNanos) / 1e9f)
+            if (lastLive >= 0f && now > lastNanos && live < lastLive) speed = (live - lastLive) / ((now - lastNanos) / 1e9f)
             lastLive = live
             lastNanos = now
-            if (launching || motion?.isActive == true || imeDriver?.controlling == true) return@collect
-            val full = keyboardHeightNow
-            if (full <= 0f) return@collect
-            // Going down (the system says hidden), or coming back up after a cancelled swipe
-            // while we were following. A keyboard merely changing its layout is neither.
-            val following = target <= 0f || (live < full * 0.97f && pos.value < 0.999f)
-            if (!following) {
-                if (pos.value != 1f) pos.snapTo(1f)
-                return@collect
+            if (launching) return@collect
+            if (target > 0f && kotlin.math.abs(live - target) < 2f) settled = live
+            if (settled <= 0f || progress.isRunning) return@collect
+            val hiding = target <= 0f || live < settled * 0.85f
+            keyboardLeaving = hiding
+            if (!hiding) {
+                // Up, still settling, or back up after a cancelled back swipe: fully shown.
+                if (progress.value != 1f) progress.snapTo(1f)
+            } else {
+                // Going down: follow it, and close once it is gone.
+                progress.snapTo((live / settled).coerceIn(0f, 1f))
+                // Nearly down: close now, so the bar's spring carries on at the keyboard's speed
+                // (waiting for the keyboard to be gone made the bounce start after a stop).
+                if (live <= settled * 0.2f) {
+                    closeVelocity = speed
+                    close(bounce = true)
+                }
             }
-            pos.snapTo((live / full).coerceIn(0f, 1f))
-            if (live <= full * 0.2f && target <= 0f) close(velocity = -speed)
         }
     }
 
-    // The keyboard settled at another height while open (e.g. the emoji panel): the bar's spot too.
-    LaunchedEffect(restingKeyboard) {
-        if (restingKeyboard > 0f && searchOpen && imeDriver?.controlling != true && motion?.isActive != true) {
-            driverHeight = restingKeyboard.roundToInt()
+    // Closing: the bar rides on the keyboard as it slides down. Near the bottom it hands over to
+    // the spring, carrying the keyboard's speed, so it dips a little below home and settles
+    // back. Holding the bar on the keyboard for the whole spring swallowed the bounce.
+    LaunchedEffect(closeKick) {
+        if (closeKick == 0) return@LaunchedEffect
+        val resting = restingKeyboard
+        if (!closeBounce || resting <= 0f) {
+            barSpring.snapTo(0f)
+            barHandedOff = true
+            return@LaunchedEffect
         }
+        val full = maxOf(navBarHeight, resting) - navBarHeight
+        fun raise() = maxOf(navBarHeight, minOf(liveImeNow, resting)) - navBarHeight
+        // Ride the keyboard down, measuring its speed. Near the bottom, the spring takes over
+        // at that speed, so the motion carries straight on into the dip, without a stop.
+        // Closed again before the keyboard had caught up with the bar (quick open and close):
+        // spring down from where the bar is, instead of dropping it onto the keyboard.
+        val shown = shownLift[0]
+        if (raise() < shown - 4f) {
+            barSpring.snapTo(shown)
+            barHandedOff = true
+            closeVelocity = 0f
+            barSpring.animateTo(0f, DipSpring)
+            return@LaunchedEffect
+        }
+        var last = raise()
+        var lastT = withFrameNanos { it }
+        val start = lastT
+        var vel = 0f
+        barSpring.snapTo(last)
+        while (last > full * 0.2f && lastT - start < 800_000_000L) {
+            val t = withFrameNanos { it }
+            if (searchOpen) return@LaunchedEffect
+            val r = raise()
+            val dt = (t - lastT) / 1e9f
+            if (dt > 0f && r < last) vel = (r - last) / dt
+            last = r
+            lastT = t
+            barSpring.snapTo(r)
+        }
+        if (searchOpen) return@LaunchedEffect
+        if (vel == 0f) vel = closeVelocity
+        closeVelocity = 0f
+        barHandedOff = true
+        barSpring.animateTo(0f, DipSpring, initialVelocity = vel.coerceIn(-4f * full, -1f * full))
     }
 
+    // The cards: they fade away when the search opens. Coming out of the search they ride down
+    // on top of the bar and fade in over the keyboard's last stretch (see BentoCards' alpha).
+    val cardsVisible = remember { Animatable(1f) }
+    val showCards = !searchOpen || keyboardLeaving
+    LaunchedEffect(showCards) {
+        if (showCards) cardsVisible.snapTo(1f) else cardsVisible.animateTo(0f, tween(120))
+    }
+
+    // The keyboard came up for the bar while the search is closed (e.g. a tap on a bar that
+    // kept its focus): open, so the screen never shows a keyboard over the home screen.
     // Back on the home screen: once no keyboard is reported any more, keyboard changes are ours
-    // again.
+    // again. And after closing, the bar stops riding on the keyboard once it is gone.
     LaunchedEffect(returnSignal) {
         snapshotFlow { liveImeNow }.first { it <= 0f }
         away = false
+    }
+    LaunchedEffect(closingWithKeyboard) {
+        if (!closingWithKeyboard) return@LaunchedEffect
+        snapshotFlow { liveImeNow }.first { it <= 0f }
+        closingWithKeyboard = false
+    }
+
+    // Only for our own field: coming home from an app whose keyboard was up, the system can
+    // briefly report that keyboard to the launcher too, which opened the search for a moment.
+    LaunchedEffect(imeTargetBottom > 0) {
+        if (imeTargetBottom > 0 && !searchOpen && fieldFocused && !away) open(CLOSE_MS)
     }
 
     // Back without a keyboard on screen (with one, the keyboard hides first; see above).
@@ -530,7 +572,7 @@ fun LauncherScreen(
             .fillMaxSize()
             .onSizeChanged { rootHeight = it.height.toFloat() }
             // Searching: a solid surface colour from the palette fades in over the wallpaper.
-            .background(colors.surface.copy(alpha = pos.value.coerceIn(0f, 1f)))
+            .background(colors.surface.copy(alpha = progress.value.coerceIn(0f, 1f)))
             // Long-press the home screen for the settings: web search engine and daily goal.
             .pointerInput(searchOpen) {
                 if (searchOpen) return@pointerInput
@@ -596,7 +638,7 @@ fun LauncherScreen(
                         if (opens) {
                             // A quick flick opens without reaching the threshold: tick now instead.
                             if (!armed) tick(true)
-                            open(velocity = v * 1000f * density.density)
+                            open(durationFor(v, openBottom / density.density))
                         } else {
                             val ms = durationFor(v, 60f) + 140
                             release(ms)
@@ -636,9 +678,9 @@ fun LauncherScreen(
                     .statusBarsPadding()
                     .padding(bottom = with(density) { openBottom.toDp() } + ListHeight + BarBlock)
                     .graphicsLayer {
-                        val p = pos.value.coerceIn(0f, 1f)
+                        val p = progress.value.coerceIn(0f, 1f)
                         alpha = ((p - 0.3f) / 0.7f).coerceIn(0f, 1f)
-                        translationY = (1f - pos.value) * 24.dp.toPx()
+                        translationY = (1f - progress.value) * 24.dp.toPx()
                     },
                 contentAlignment = Alignment.Center,
             ) {
@@ -661,17 +703,27 @@ fun LauncherScreen(
         // Always there: the search bar sits at the bottom of the home screen and rides up with
         // the keyboard. Tapping it, or swiping up, opens the search.
         val liveIme = WindowInsets.ime.getBottom(density).toFloat()
-        // How far the bar is raised above home (px; below 0 = overshooting below home). It sits
-        // on the keyboard: with the keyboard driven by the same spring, that is the spring's
-        // position. Without (old Android, or the keyboard's height not known yet), it rides on
-        // the keyboard as reported.
-        fun ownLift(): Float {
-            val p = pos.value
-            if (imeDriver != null && fullRaise > 0f) return p * fullRaise
-            val own = if (searchOpen || p > 0.001f) liveIme else 0f
-            return maxOf(navBarHeight, own) - navBarHeight
+        val imeShowing = liveIme > 0f
+        // How far the bar is raised above home (px; below 0 = overshooting below home).
+        // It follows its own spring, never below the keyboard's top while the keyboard is up,
+        // and the keyboard alone while a back swipe takes the keyboard down.
+        fun liftNow(): Float {
+            val ownIme = if (searchOpen || closingWithKeyboard) liveIme else 0f
+            val kb = if (restingKeyboard > 0f) minOf(ownIme, restingKeyboard) else ownIme
+            val kbRaise = maxOf(navBarHeight, kb) - navBarHeight
+            val s = barSpring.value
+            return when {
+                restingKeyboard <= 0f || (searchOpen && keyboardLeaving) -> kbRaise
+                // Closing, before the spring takes over: on the keyboard. After: the spring alone
+                // (it may slip just behind the last sliver of the keyboard).
+                !searchOpen && !barHandedOff -> kbRaise
+                !searchOpen -> s
+                kbRaise <= 0f -> s
+                else -> maxOf(s, kbRaise)
+            }
         }
-        val p = pos.value.coerceIn(0f, 1f)
+        fun ownLift(): Float = liftNow().also { shownLift[0] = it }
+        val p = progress.value.coerceIn(0f, 1f)
         // 4 rows (and the stack) when today's screen time shows above them; without it, the
         // results may use all the space up to the status bar.
         val statusBarHeight = WindowInsets.statusBars.getTop(density).toFloat()
@@ -681,12 +733,12 @@ fun LauncherScreen(
         SearchContent(
             open = searchOpen,
             listHeight = listHeight,
-            focus = fieldFocus,
-            listAlpha = { pos.value.coerceIn(0f, 1f) },
+            imeShowing = imeShowing,
+            listAlpha = { progress.value.coerceIn(0f, 1f) },
             barInset = homeInset + (OpenInset - homeInset) * p,
             onFieldFocused = { focused ->
                 fieldFocused = focused
-                if (focused && !searchOpen) open()
+                if (focused && !searchOpen) open(CLOSE_MS)
             },
             sheetModifier = Modifier.graphicsLayer {
                 // The bar rides on the keyboard itself: the keyboard can start well after our own
@@ -709,7 +761,7 @@ fun LauncherScreen(
             onSearchWeb = ::searchTheWeb,
             onDismiss = { velocityDpPerMs ->
                 if (velocityDpPerMs == null) close()
-                else close(velocity = velocityDpPerMs * 1000f * density.density)
+                else close(durationFor(velocityDpPerMs, openBottom / density.density))
             },
         )
 
@@ -733,8 +785,11 @@ fun LauncherScreen(
                     translationY = -band(pullValue()) * CARDS_LEAD - lift
                 },
             visible = {
-                // Gone over the first half of opening; back over the last half of closing.
-                ((CARDS_FADE_IN - pos.value) / CARDS_FADE_IN).coerceIn(0f, 1f)
+                // Fade in over the last fifth of the keyboard's way down.
+                val lift = ownLift()
+                val fadeSpan = (keyboardHeight - navBarHeight).coerceAtLeast(0f) * CARDS_FADE_IN
+                val fade = if (lift <= 0f || fadeSpan <= 0f) 1f else ((fadeSpan - lift) / fadeSpan).coerceIn(0f, 1f)
+                cardsVisible.value * fade
             },
         )
     }
@@ -949,7 +1004,7 @@ private fun ForecastSheet(weather: Weather) {
 private fun SearchContent(
     open: Boolean,
     listHeight: Dp,
-    focus: FocusRequester,
+    imeShowing: Boolean,
     listAlpha: () -> Float,
     barInset: Dp,
     onFieldFocused: (Boolean) -> Unit,
@@ -966,7 +1021,37 @@ private fun SearchContent(
     /** Called with the swipe's downward speed in dp/ms, or null for a tap or key. */
     onDismiss: (Float?) -> Unit,
 ) {
-    // Focus (and with it the keyboard) is handled by the screen's open and close.
+    val focus = remember { FocusRequester() }
+    val keyboard = LocalSoftwareKeyboardController.current
+    val focusManager = LocalFocusManager.current
+    val imeShowingNow by rememberUpdatedState(imeShowing)
+    LaunchedEffect(open) {
+        if (open) {
+            // Focusing the field brings the keyboard up by itself. Asking for it again can
+            // restart its slide-in (a jump), so don't.
+            focus.requestFocus()
+            // But reopened right after closing, the field may still hold its focus, and then
+            // nothing brings the keyboard back (the search sat open without one). If no
+            // keyboard has started coming up after a moment, focus the field afresh.
+            repeat(3) {
+                delay(300)
+                if (imeShowingNow) return@LaunchedEffect
+                focusManager.clearFocus(force = true)
+                focus.requestFocus()
+                keyboard?.show()
+            }
+        }
+    }
+    // Let go of the field only once the keyboard is fully gone (dropping it earlier made the
+    // keyboard jump), so the next tap on the bar opens the search again.
+    // Not at the very moment the keyboard is gone, though: after a swipe-down close, dropping
+    // focus right then made the keyboard pop back up a sliver and go down again.
+    LaunchedEffect(open, imeShowing) {
+        if (!open && !imeShowing) {
+            delay(400)
+            focusManager.clearFocus()
+        }
+    }
     val density = LocalDensity.current
     val dismissDistance = with(density) { 56.dp.toPx() }
     val view = LocalView.current
