@@ -49,6 +49,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.systemGestures
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicTextField
@@ -307,6 +308,13 @@ fun LauncherScreen(
     BackHandler(enabled = searchOpen) { close() }
     BackHandler(enabled = !searchOpen) { /* Home has nowhere to go back to. */ }
 
+    // The bottom edge where the system's home/recents swipe starts (at least 32dp).
+    val bottomGestureZone = maxOf(
+        WindowInsets.systemGestures.getBottom(density),
+        WindowInsets.navigationBars.getBottom(density),
+        with(density) { 32.dp.roundToPx() },
+    ).toFloat()
+
     val bandMaxPx = with(density) { BandMax.toPx() }
     val bandStiffnessPx = with(density) { BandStiffness.toPx() }
     fun band(pullPx: Float) = bandMaxPx * (1f - exp(-maxOf(pullPx, 0f) / bandStiffnessPx))
@@ -332,6 +340,9 @@ fun LauncherScreen(
                 val velocity = VelocityTracker()
                 var total = 0f
                 var shadeOpened = false
+                // Swipes that start in the system's bottom gesture area (home, recents) are the
+                // system's, not ours: no rubber band, no opening.
+                var ignored = false
                 fun tick(value: Boolean) {
                     val feedback = when {
                         Build.VERSION.SDK_INT >= 34 && value -> HapticFeedbackConstants.GESTURE_THRESHOLD_ACTIVATE
@@ -347,12 +358,14 @@ fun LauncherScreen(
                     tick(value)
                 }
                 detectVerticalDragGestures(
-                    onDragStart = {
+                    onDragStart = { start ->
                         velocity.resetTracking()
                         total = 0f
                         shadeOpened = false
+                        ignored = start.y > size.height - bottomGestureZone
                     },
                     onDragEnd = {
+                        if (ignored) return@detectVerticalDragGestures
                         // Upward speed in dp per millisecond.
                         val v = -velocity.calculateVelocity().y / density.density / 1000f
                         val opens = armed || (v > 1.2f && total > 30.dp.toPx())
@@ -371,6 +384,7 @@ fun LauncherScreen(
                         scope.launch { pull.animateTo(0f, tween(300, easing = Bounce)) }
                     },
                 ) { change, dy ->
+                    if (ignored) return@detectVerticalDragGestures
                     velocity.addPosition(change.uptimeMillis, change.position)
                     change.consume()
                     total -= dy
