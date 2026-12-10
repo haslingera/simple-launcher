@@ -54,6 +54,12 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.foundation.layout.windowInsetsBottomHeight
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -180,13 +186,20 @@ fun LauncherScreen(
     BackHandler(enabled = searchOpen) { close() }
     BackHandler(enabled = !searchOpen) { /* Home has nowhere to go back to. */ }
 
-    // Light wallpapers need a deeper scrim so the light search text keeps its contrast.
-    val maxDim = (if (blurAvailable) 0.45f else 0.7f) + (if (wallpaperColors.isLight) 0.15f else 0f)
+    // The wallpaper only dims (no blur) behind the sheet; a light one dims more so the clock,
+    // which stays visible above the sheet, keeps its contrast.
+    val maxDim = if (wallpaperColors.isLight) 0.5f else 0.3f
     val scrim = MaterialTheme.colorScheme.scrim
+
+    // Where things are, for moving the clock into the middle of the space above the sheet.
+    var rootHeight by remember { mutableFloatStateOf(0f) }
+    var sheetHeight by remember { mutableFloatStateOf(0f) }
+    var clockCenter by remember { mutableFloatStateOf(0f) }
 
     Box(
         Modifier
             .fillMaxSize()
+            .onSizeChanged { rootHeight = it.height.toFloat() }
             .background(scrim.copy(alpha = progress.value * maxDim))
             .pointerInput(searchOpen) {
                 if (searchOpen) return@pointerInput
@@ -228,19 +241,27 @@ fun LauncherScreen(
             hasLocationPermission = vm.hasLocationPermission(),
             onRequestLocation = onRequestLocation,
             textColor = wallpaperColors.text,
-            modifier = Modifier.graphicsLayer {
-                alpha = (1f - progress.value * 1.6f).coerceIn(0f, 1f)
-                translationY = -progress.value * with(density) { 48.dp.toPx() }
-            },
+            // Measured before the layer, so the shift doesn't feed back into the measurement.
+            clockModifier = Modifier
+                .onGloballyPositioned { clockCenter = it.positionInRoot().y + it.size.height / 2f }
+                .graphicsLayer {
+                    // Until the sheet has been measured (mid-swipe), aim for just above the middle.
+                    val sheetTop = if (sheetHeight > 0f) rootHeight - sheetHeight else rootHeight * 0.55f
+                    translationY = progress.value * (sheetTop / 2f - clockCenter)
+                },
+            hintModifier = Modifier.graphicsLayer { alpha = (1f - progress.value * 2.5f).coerceIn(0f, 1f) },
         )
 
-        // The search stays composed (fading with the backdrop) until the keyboard is fully gone,
-        // so the text field never disconnects from the keyboard while it is still animating.
+        // The sheet follows the finger while swiping up, and stays composed until the keyboard is
+        // fully gone, so the text field never disconnects from it while it is still animating.
         val imeShowing = WindowInsets.ime.getBottom(density) > 0
-        if (searchOpen || imeShowing) {
+        if (searchOpen || imeShowing || progress.value > 0f) {
             SearchContent(
                 open = searchOpen,
-                modifier = Modifier.graphicsLayer { alpha = progress.value },
+                modifier = Modifier,
+                sheetModifier = Modifier
+                    .onSizeChanged { sheetHeight = it.height.toFloat() }
+                    .graphicsLayer { translationY = (1f - progress.value) * size.height },
                 query = query,
                 results = results,
                 cachedIcon = vm::cachedIcon,
@@ -260,7 +281,8 @@ private fun HomeContent(
     hasLocationPermission: Boolean,
     onRequestLocation: () -> Unit,
     textColor: Color,
-    modifier: Modifier = Modifier,
+    clockModifier: Modifier,
+    hintModifier: Modifier,
 ) {
     val context = LocalContext.current
     val now by produceState(LocalDateTime.now()) {
@@ -286,13 +308,14 @@ private fun HomeContent(
     val onWallpaper = textColor
 
     Column(
-        modifier
+        Modifier
             .fillMaxSize()
             .navigationBarsPadding()
             .padding(horizontal = 24.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Spacer(Modifier.weight(1f))
+        Column(clockModifier, horizontalAlignment = Alignment.CenterHorizontally) {
         Text(
             timeText,
             style = type.displayLarge.copy(fontWeight = FontWeight.Black),
@@ -318,11 +341,13 @@ private fun HomeContent(
                     ),
             )
         }
+        }
         Spacer(Modifier.height(40.dp))
         Text(
             stringResource(R.string.swipe_hint),
             style = type.labelLarge,
             color = onWallpaper.copy(alpha = 0.85f),
+            modifier = hintModifier,
         )
         Spacer(Modifier.height(24.dp))
     }
@@ -333,6 +358,7 @@ private fun HomeContent(
 private fun SearchContent(
     open: Boolean,
     modifier: Modifier,
+    sheetModifier: Modifier,
     query: String,
     results: List<AppEntry>,
     cachedIcon: (AppEntry) -> ImageBitmap?,
@@ -355,13 +381,9 @@ private fun SearchContent(
     val dismissDistance = with(LocalDensity.current) { 56.dp.toPx() }
     val colors = MaterialTheme.colorScheme
 
-    Column(
+    Box(
         modifier
             .fillMaxSize()
-            .statusBarsPadding()
-            // The larger of navigation bar and keyboard, never both: stacking the two paddings
-            // overshot by the nav-bar height while the keyboard slid in, then snapped back.
-            .windowInsetsPadding(WindowInsets.navigationBars.union(WindowInsets.ime))
             // Swipe down anywhere closes the search. Taps still reach the results.
             .pointerInput(open) {
                 if (!open) return@pointerInput
@@ -376,50 +398,72 @@ private fun SearchContent(
                 }
             },
     ) {
-        // Tapping the empty space above the results dismisses the search.
-        Column(
+        // Tapping anywhere above the sheet dismisses the search.
+        Box(
             Modifier
-                .weight(1f)
-                .fillMaxWidth()
+                .fillMaxSize()
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null,
+                    enabled = open,
                     onClick = onDismiss,
-                )
-                .padding(horizontal = 4.dp),
-            verticalArrangement = Arrangement.Bottom,
+                ),
+        )
+
+        // A Material 3 bottom sheet holding the results and the search bar. It reaches behind
+        // the keyboard, so it rides up with it.
+        Surface(
+            shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+            color = colors.surfaceContainerLow,
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth()
+                .then(sheetModifier),
         ) {
-            if (query.isNotBlank() && results.isEmpty()) {
-                Text(
-                    stringResource(R.string.no_match),
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = colors.onSurfaceVariant,
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+            Column {
+                // Drag handle: also hints that swiping down closes it.
+                Box(
+                    Modifier
+                        .align(Alignment.CenterHorizontally)
+                        .padding(top = 16.dp, bottom = 8.dp)
+                        .size(width = 32.dp, height = 4.dp)
+                        .background(colors.onSurfaceVariant.copy(alpha = 0.4f), CircleShape),
                 )
-            }
-            // Best match at the bottom, right above the search bar, closest to your thumb.
-            results.asReversed().forEach { app ->
-                // Keyed by app, so a row never briefly shows another app's icon as the list shrinks.
-                key(app.key) {
-                    AppRow(
-                        app = app,
-                        isDefault = app == results.first(),
-                        cachedIcon = cachedIcon,
-                        loadIcon = loadIcon,
-                        onClick = { onLaunch(app) },
-                        onLongClick = { onAppInfo(app) },
-                    )
+                Column(Modifier.padding(horizontal = 4.dp)) {
+                    if (query.isNotBlank() && results.isEmpty()) {
+                        Text(
+                            stringResource(R.string.no_match),
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = colors.onSurfaceVariant,
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 16.dp),
+                        )
+                    }
+                    // Best match at the bottom, right above the search bar, closest to your thumb.
+                    results.asReversed().forEach { app ->
+                        // Keyed by app, so a row never briefly shows another app's icon.
+                        key(app.key) {
+                            AppRow(
+                                app = app,
+                                isDefault = app == results.first(),
+                                cachedIcon = cachedIcon,
+                                loadIcon = loadIcon,
+                                onClick = { onLaunch(app) },
+                                onLongClick = { onAppInfo(app) },
+                            )
+                        }
+                    }
                 }
+                SearchField(
+                    query = query,
+                    onQueryChange = onQueryChange,
+                    onGo = { results.firstOrNull()?.let(onLaunch) },
+                    focusRequester = focus,
+                    modifier = Modifier.padding(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 16.dp),
+                )
+                // The larger of navigation bar and keyboard, never both (stacking them overshot).
+                Spacer(Modifier.windowInsetsBottomHeight(WindowInsets.navigationBars.union(WindowInsets.ime)))
             }
         }
-
-        SearchField(
-            query = query,
-            onQueryChange = onQueryChange,
-            onGo = { results.firstOrNull()?.let(onLaunch) },
-            focusRequester = focus,
-            modifier = Modifier.padding(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 16.dp),
-        )
     }
 }
 

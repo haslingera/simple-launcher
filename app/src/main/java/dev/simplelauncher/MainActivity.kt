@@ -210,7 +210,7 @@ class MainActivity : ComponentActivity() {
             updateSystemBars()
         }
         lastProgress = progress
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S || MAX_BLUR_DP == 0f) return
         val radius = (progress * MAX_BLUR_DP * resources.displayMetrics.density).roundToInt()
         if (radius == lastBlurRadius) return
         lastBlurRadius = radius
@@ -226,6 +226,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private companion object {
-        const val MAX_BLUR_DP = 28f
+        /** 0 = no blur: the search sheet design only dims the wallpaper. */
+        const val MAX_BLUR_DP = 0f
     }
 }
