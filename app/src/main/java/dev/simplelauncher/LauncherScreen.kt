@@ -3,6 +3,7 @@ package dev.simplelauncher
 import android.text.format.DateFormat
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.material3.AlertDialog
+import androidx.compose.animation.core.spring
 import kotlin.math.pow
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.StrokeCap
@@ -179,6 +180,13 @@ private const val STACK_ICONS = 2
 private val PileFront = 34.dp
 private const val PILE_SHRINK = 0.78f
 private val PilePeek = 5.dp
+/** Pulling down this far on the home screen arms the notification shade. */
+private val ShadeArmDistance = 96.dp
+
+/** The bar's spring when opening and closing: a little overshoot past its spot, settling
+ *  softly (damping for ~4% overshoot; ~600 ms in all, as in the mock-up). */
+private val BarSpring = spring<Float>(dampingRatio = 0.72f, stiffness = 516f)
+
 /** Coming out of the search, the cards fade in over this last share of the keyboard's way down (from halfway). */
 private const val CARDS_FADE_IN = 0.5f
 
@@ -318,6 +326,8 @@ fun LauncherScreen(
             restingKeyboard = liveImeTop
         }
     }
+    // How far the bar is raised by its own spring (px above home), see ownLift().
+    val barSpring = remember { Animatable(0f) }
     var keyboardHeight by remember { mutableFloatStateOf(0f) }
     if (restingKeyboard > 0f) keyboardHeight = restingKeyboard
     else if (imeTargetBottom > 0) keyboardHeight = imeTargetBottom.toFloat()
@@ -328,6 +338,8 @@ fun LauncherScreen(
     val homeInset = BarGap + with(density) { navBarHeight.toDp() }
 
     fun open(durationMs: Int) {
+        // The bar springs up to its spot on the keyboard (once the keyboard's height is known).
+        if (restingKeyboard > 0f) scope.launch { barSpring.animateTo(maxOf(navBarHeight, restingKeyboard) - navBarHeight, BarSpring) }
         searchOpen = true
         keyboardLeaving = false
         closingWithKeyboard = false
@@ -339,6 +351,8 @@ fun LauncherScreen(
     fun close(durationMs: Int = CLOSE_MS, animate: Boolean = true) {
         searchOpen = false
         keyboardLeaving = false
+        // The bar springs back down, a little past home, and settles.
+        scope.launch { if (animate) barSpring.animateTo(0f, BarSpring) else barSpring.snapTo(0f) }
         closingWithKeyboard = animate
         launching = false
         vm.setQuery("")
@@ -382,6 +396,13 @@ fun LauncherScreen(
             pullAnim.snapTo(0f)
             armed = false
             forecastOpen = false
+        }
+    }
+
+    // The keyboard's height became known (or changed) while open: the spring's resting spot too.
+    LaunchedEffect(restingKeyboard) {
+        if (searchOpen && restingKeyboard > 0f && !barSpring.isRunning) {
+            barSpring.snapTo(maxOf(navBarHeight, restingKeyboard) - navBarHeight)
         }
     }
 
@@ -487,10 +508,11 @@ fun LauncherScreen(
             .pointerInput(searchOpen) {
                 if (searchOpen) return@pointerInput
                 val armAt = ArmDistance.toPx()
-                val pullDown = 48.dp.toPx()
+                val armDownAt = ShadeArmDistance.toPx()
                 val velocity = VelocityTracker()
                 var total = 0f
-                var shadeOpened = false
+                // Pulling down: armed past the threshold (with a tick), opens the shade on release.
+                var armedDown = false
                 // Swipes that start in the system's bottom gesture area (home, recents) are the
                 // system's, not ours: no rubber band, no opening.
                 var ignored = false
@@ -508,17 +530,34 @@ fun LauncherScreen(
                     armed = value
                     tick(value)
                 }
+                fun setArmedDown(value: Boolean) {
+                    if (value == armedDown) return
+                    armedDown = value
+                    tick(value)
+                }
                 detectVerticalDragGestures(
                     onDragStart = { start ->
                         velocity.resetTracking()
                         total = 0f
-                        shadeOpened = false
+                        armedDown = false
                         ignored = start.y > size.height - bottomGestureZone
                     },
                     onDragEnd = {
                         if (ignored) return@detectVerticalDragGestures
                         // Upward speed in dp per millisecond.
                         val v = -velocity.calculateVelocity().y / density.density / 1000f
+                        if (total < 0f) {
+                            // Pulled down: the notification shade, like the search: past the
+                            // threshold, or a quick flick (which ticks now).
+                            if (armedDown || (v < -1.2f && -total > 30.dp.toPx())) {
+                                if (!armedDown) tick(true)
+                                onExpandNotifications()
+                            }
+                            armedDown = false
+                            armed = false
+                            release(200)
+                            return@detectVerticalDragGestures
+                        }
                         val opens = armed || (v > 1.2f && total > 30.dp.toPx())
                         if (opens) {
                             // A quick flick opens without reaching the threshold: tick now instead.
@@ -532,6 +571,7 @@ fun LauncherScreen(
                     },
                     onDragCancel = {
                         armed = false
+                        armedDown = false
                         release(300)
                     },
                 ) { change, dy ->
@@ -540,12 +580,13 @@ fun LauncherScreen(
                     change.consume()
                     total -= dy
                     if (total < 0f) {
-                        // Pulling down on the home screen opens the notification shade.
-                        if (-total > pullDown && !shadeOpened) {
-                            shadeOpened = true
-                            onExpandNotifications()
-                        }
+                        // Pulling down on the home screen: the notification shade, on release.
+                        setArmed(false)
+                        dragging = false
+                        dragPull = 0f
+                        setArmedDown(-total > armDownAt)
                     } else {
+                        setArmedDown(false)
                         dragging = true
                         dragPull = total
                         setArmed(total > armAt)
@@ -587,10 +628,19 @@ fun LauncherScreen(
         // the keyboard. Tapping it, or swiping up, opens the search.
         val liveIme = WindowInsets.ime.getBottom(density).toFloat()
         val imeShowing = liveIme > 0f
-        // Our own keyboard's height, never above its resting height (see restingKeyboard).
+        // How far the bar is raised above home (px; below 0 = overshooting below home).
+        // It follows its own spring, never below the keyboard's top while the keyboard is up,
+        // and the keyboard alone while a back swipe takes the keyboard down.
         fun ownLift(): Float {
             val ownIme = if (searchOpen || closingWithKeyboard) liveIme else 0f
-            return if (restingKeyboard > 0f) minOf(ownIme, restingKeyboard) else ownIme
+            val kb = if (restingKeyboard > 0f) minOf(ownIme, restingKeyboard) else ownIme
+            val kbRaise = maxOf(navBarHeight, kb) - navBarHeight
+            val s = barSpring.value
+            return when {
+                restingKeyboard <= 0f || (searchOpen && keyboardLeaving) -> kbRaise
+                kbRaise <= 0f -> s
+                else -> maxOf(s, kbRaise)
+            }
         }
         val p = progress.value.coerceIn(0f, 1f)
         // 4 rows (and the stack) when today's screen time shows above them; without it, the
@@ -617,7 +667,7 @@ fun LauncherScreen(
                 // when swiping home from one) must not lift the bar.
                 val lift = ownLift()
                 // The rubber band holds the bar back while pulling up.
-                translationY = -band(pullValue()) - (maxOf(navBarHeight, lift) - navBarHeight)
+                translationY = -band(pullValue()) - lift
             },
             query = query,
             results = results,
@@ -651,12 +701,12 @@ fun LauncherScreen(
                     // On top of the bar: held by the rubber band, and riding down with the bar
                     // (and keyboard) when the search closes.
                     val lift = ownLift()
-                    translationY = -band(pullValue()) * CARDS_LEAD - (maxOf(navBarHeight, lift) - navBarHeight)
+                    translationY = -band(pullValue()) * CARDS_LEAD - lift
                 },
             visible = {
                 // Fade in over the last fifth of the keyboard's way down.
                 val lift = ownLift()
-                val fadeSpan = keyboardHeight * CARDS_FADE_IN
+                val fadeSpan = (keyboardHeight - navBarHeight).coerceAtLeast(0f) * CARDS_FADE_IN
                 val fade = if (lift <= 0f || fadeSpan <= 0f) 1f else ((fadeSpan - lift) / fadeSpan).coerceIn(0f, 1f)
                 cardsVisible.value * fade
             },
@@ -902,8 +952,13 @@ private fun SearchContent(
     }
     // Let go of the field only once the keyboard is fully gone (dropping it earlier made the
     // keyboard jump), so the next tap on the bar opens the search again.
+    // Not at the very moment the keyboard is gone, though: after a swipe-down close, dropping
+    // focus right then made the keyboard pop back up a sliver and go down again.
     LaunchedEffect(open, imeShowing) {
-        if (!open && !imeShowing) focusManager.clearFocus()
+        if (!open && !imeShowing) {
+            delay(400)
+            focusManager.clearFocus()
+        }
     }
     val density = LocalDensity.current
     val dismissDistance = with(density) { 56.dp.toPx() }

@@ -23,7 +23,7 @@ A minimal Android home screen built to reduce screen time.
 - The top match is highlighted: pressing **Enter/Go** opens it. Long-press a result for app info.
 - Back, swiping down, the home button, or tapping empty space closes the search; the
   background clears in step with the keyboard sliding away.
-- Swipe down on the home screen to pull down notifications.
+- Pull down on the home screen for the notifications: past the threshold (a haptic tick) they open when you let go; slide back to cancel; a quick flick opens them straight away.
 - Swipe down on an empty search to close it (with a haptic tick). While results show, a swipe down belongs to the list; back closes the search.
 - On first start it asks to become your default home app.
 - Material 3 design, light or dark as your phone is set, using your dynamic
