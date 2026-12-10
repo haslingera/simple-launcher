@@ -176,7 +176,7 @@ private const val STACK_ICONS = 2
  *  far each peeks out above the one in front. */
 private val PileFront = 34.dp
 private const val PILE_SHRINK = 0.78f
-private val PilePeek = 3.dp
+private val PilePeek = 5.dp
 /** Card pop-in when closing: starts once the keyboard is this far down; the second card later. */
 private const val POP_AT_KEYBOARD = 0.8f
 private const val POP_GAP_MS = 100L
