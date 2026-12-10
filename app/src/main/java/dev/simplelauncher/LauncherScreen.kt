@@ -382,7 +382,10 @@ fun LauncherScreen(
             // Settled: the system takes the keyboard back, shown.
             imeDriver?.finish(true)
             // Safety net: open, but no keyboard came (the field kept a stale focus). Focus afresh.
-            if (liveImeNow <= 0f && imeTargetNow <= 0f) {
+            // Asks the system itself: the keyboard's reported insets can lag behind right after
+            // we hand it back, and acting on that hid a keyboard that was there.
+            delay(150)
+            if (searchOpen && !imeVisible(view)) {
                 focusManager.clearFocus(force = true)
                 fieldFocus.requestFocus()
                 keyboard?.show()
@@ -486,13 +489,16 @@ fun LauncherScreen(
             if (full <= 0f) return@collect
             // Going down (the system says hidden), or coming back up after a cancelled swipe
             // while we were following. A keyboard merely changing its layout is neither.
-            val following = target <= 0f || (live < full * 0.97f && pos.value < 0.999f)
+            // The system's own view of the keyboard decides: reported insets can briefly read 0
+            // right after we hand the keyboard back, which looked like the keyboard leaving.
+            val leaving = target <= 0f && !imeVisible(view)
+            val following = leaving || (live < full * 0.97f && pos.value < 0.999f)
             if (!following) {
                 if (pos.value != 1f) pos.snapTo(1f)
                 return@collect
             }
             pos.snapTo((live / full).coerceIn(0f, 1f))
-            if (live <= full * 0.2f && target <= 0f) close(velocity = -speed)
+            if (live <= full * 0.2f && leaving) close(velocity = -speed)
         }
     }
 
@@ -1588,3 +1594,9 @@ private fun SearchField(
 
 private val IconSize = 40.dp
 private val IconInset = 8.dp
+
+/** Whether the keyboard is showing, as the system sees it. */
+private fun imeVisible(view: android.view.View): Boolean {
+    val insets = androidx.core.view.ViewCompat.getRootWindowInsets(view) ?: return false
+    return insets.isVisible(androidx.core.view.WindowInsetsCompat.Type.ime())
+}
