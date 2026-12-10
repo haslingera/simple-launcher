@@ -123,8 +123,11 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.ui.unit.Dp
 import androidx.compose.foundation.gestures.Orientation
-import androidx.compose.foundation.gestures.draggable
-import androidx.compose.foundation.gestures.rememberDraggableState
+import androidx.compose.foundation.gestures.scrollable
+import androidx.compose.foundation.gestures.FlingBehavior
+import androidx.compose.foundation.gestures.ScrollScope
+import androidx.compose.foundation.gestures.rememberScrollableState
+import androidx.compose.foundation.gestures.stopScroll
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.ui.zIndex
 import androidx.compose.ui.draw.drawBehind
@@ -235,6 +238,7 @@ fun LauncherScreen(
 ) {
     val scope = rememberCoroutineScope()
     val keyboard = LocalSoftwareKeyboardController.current
+    val focusManager = LocalFocusManager.current
     val density = LocalDensity.current
     val view = LocalView.current
     val colors = MaterialTheme.colorScheme
@@ -269,6 +273,13 @@ fun LauncherScreen(
     val screenTime by vm.screenTime.collectAsStateWithLifecycle()
     val goalMinutes by vm.goalMinutes.collectAsStateWithLifecycle()
     var settingsOpen by remember { mutableStateOf(false) }
+    // Whether our search field has focus, and whether the bar should still ride on the keyboard
+    // after the search closed (until the keyboard is gone).
+    var fieldFocused by remember { mutableStateOf(false) }
+    var closingWithKeyboard by remember { mutableStateOf(false) }
+    // True from leaving the home screen until it is back and settled: keyboard reports in
+    // between belong to other apps.
+    var away by remember { mutableStateOf(false) }
     var goalPickerOpen by remember { mutableStateOf(false) }
 
     // The engine picker: null = hidden, "" = opened from the home screen, else a search to run
@@ -302,12 +313,15 @@ fun LauncherScreen(
 
     fun open(durationMs: Int) {
         searchOpen = true
+        closingWithKeyboard = false
+        away = false
         scope.launch { progress.animateTo(1f, tween(durationMs, easing = Bounce)) }
         release(durationMs)
     }
 
     fun close(durationMs: Int = CLOSE_MS, animate: Boolean = true) {
         searchOpen = false
+        closingWithKeyboard = animate
         launching = false
         vm.setQuery("")
         // Keep the field focused while the keyboard slides out: dropping focus first made the
@@ -340,6 +354,11 @@ fun LauncherScreen(
     LaunchedEffect(resetSignal) {
         if (resetSignal > 0) {
             close(animate = false)
+            closingWithKeyboard = false
+            // Leaving: drop the field's focus right away, so coming back never brings the
+            // keyboard (and with it the search) up on its own.
+            away = true
+            focusManager.clearFocus(force = true)
             dragging = false
             dragPull = 0f
             pullAnim.snapTo(0f)
@@ -410,8 +429,22 @@ fun LauncherScreen(
 
     // The keyboard came up for the bar while the search is closed (e.g. a tap on a bar that
     // kept its focus): open, so the screen never shows a keyboard over the home screen.
+    // Back on the home screen: once no keyboard is reported any more, keyboard changes are ours
+    // again. And after closing, the bar stops riding on the keyboard once it is gone.
+    LaunchedEffect(returnSignal) {
+        snapshotFlow { liveImeNow }.first { it <= 0f }
+        away = false
+    }
+    LaunchedEffect(closingWithKeyboard) {
+        if (!closingWithKeyboard) return@LaunchedEffect
+        snapshotFlow { liveImeNow }.first { it <= 0f }
+        closingWithKeyboard = false
+    }
+
+    // Only for our own field: coming home from an app whose keyboard was up, the system can
+    // briefly report that keyboard to the launcher too, which opened the search for a moment.
     LaunchedEffect(imeTargetBottom > 0) {
-        if (imeTargetBottom > 0 && !searchOpen) open(CLOSE_MS)
+        if (imeTargetBottom > 0 && !searchOpen && fieldFocused && !away) open(CLOSE_MS)
     }
 
     // Back without a keyboard on screen (with one, the keyboard hides first; see above).
@@ -559,12 +592,17 @@ fun LauncherScreen(
             imeShowing = imeShowing,
             listAlpha = { progress.value.coerceIn(0f, 1f) },
             barInset = homeInset + (OpenInset - homeInset) * p,
-            onFieldFocused = { if (!searchOpen) open(CLOSE_MS) },
+            onFieldFocused = { focused ->
+                fieldFocused = focused
+                if (focused && !searchOpen) open(CLOSE_MS)
+            },
             sheetModifier = Modifier.graphicsLayer {
                 // The bar rides on the keyboard itself: the keyboard can start well after our own
                 // animation, and a bar driven by our animation ran ahead, then dropped back onto
                 // the keyboard (the jump).
-                val lift = liveIme
+                // Only our own keyboard: while closed, a keyboard reported from another app (e.g.
+                // when swiping home from one) must not lift the bar.
+                val lift = if (searchOpen || closingWithKeyboard) liveIme else 0f
                 // The rubber band holds the bar back while pulling up.
                 translationY = -band(pullValue()) - (maxOf(navBarHeight, lift) - navBarHeight)
             },
@@ -671,8 +709,9 @@ private fun BentoCards(
     val locale = Locale.getDefault()
     fun Modifier.popIn(i: Int) = graphicsLayer {
         val a = pop(i)
-        // A gentle pop: from 70% opacity, not from nothing.
-        alpha = visible() * (0.7f + 0.3f * a.coerceIn(0f, 1f))
+        // Fades in with the pop, as in the mock-up (appearing at 70% straight away read as the
+        // cards being there at once, then pressed down and popping up).
+        alpha = visible() * a.coerceIn(0f, 1f)
         val scale = 0.97f + 0.03f * a
         scaleX = scale
         scaleY = scale
@@ -810,7 +849,7 @@ private fun SearchContent(
     imeShowing: Boolean,
     listAlpha: () -> Float,
     barInset: Dp,
-    onFieldFocused: () -> Unit,
+    onFieldFocused: (Boolean) -> Unit,
     sheetModifier: Modifier,
     query: String,
     results: List<AppEntry>,
@@ -989,11 +1028,6 @@ private fun StackedResults(
 
     // How far the rows have been pulled down (px), 0 = everything that doesn't fit is folded.
     var scroll by remember { mutableFloatStateOf(0f) }
-    var motion by remember { mutableStateOf<Job?>(null) }
-    LaunchedEffect(query) {
-        motion?.cancel()
-        scroll = 0f
-    }
     val currentMax by rememberUpdatedState(maxScroll)
     val currentCount by rememberUpdatedState(count)
     fun s() = scroll.coerceIn(0f, currentMax)
@@ -1015,37 +1049,57 @@ private fun StackedResults(
     val folded by remember { derivedStateOf { foldedCount() } }
 
     val decay = rememberSplineBasedDecay<Float>()
-    /** After a release or fling: settle exactly on a row. */
-    suspend fun settle() {
-        val target = (Math.round(s() / rowPx) * rowPx).coerceIn(0f, currentMax)
-        animate(s(), target, animationSpec = tween(200, easing = Emphasized)) { v, _ -> scroll = v }
+    // A real scrollable (not a bare drag), so the rows know they are in a scrolling container:
+    // touching a row only shows its pressed state if the finger doesn't start scrolling, so a
+    // quick swipe no longer drags a pressed highlight along with the rows.
+    val scrollState = rememberScrollableState { delta ->
+        val before = s()
+        scroll = (before + delta).coerceIn(0f, currentMax)
+        scroll - before
     }
-    fun fling(velocity: Float) {
-        motion?.cancel()
-        motion = scope.launch {
-            AnimationState(s(), velocity).animateDecay(decay) {
-                scroll = value.coerceIn(0f, currentMax)
-                if (value < 0f || value > currentMax) cancelAnimation()
+    LaunchedEffect(query) {
+        scrollState.stopScroll()
+        scroll = 0f
+    }
+    /** After a release or fling: carry on with the finger's speed, then settle exactly on a row. */
+    val flingBehavior = remember(decay) {
+        object : FlingBehavior {
+            override suspend fun ScrollScope.performFling(initialVelocity: Float): Float {
+                var last = s()
+                AnimationState(s(), initialVelocity).animateDecay(decay) {
+                    scrollBy(value - last)
+                    last = value
+                    if (value < 0f || value > currentMax) cancelAnimation()
+                }
+                val target = (Math.round(s() / rowPx) * rowPx).coerceIn(0f, currentMax)
+                var prev = s()
+                animate(prev, target, animationSpec = tween(200, easing = Emphasized)) { v, _ ->
+                    scrollBy(v - prev)
+                    prev = v
+                }
+                return 0f
             }
-            settle()
         }
     }
     fun unfoldAll() {
-        motion?.cancel()
-        motion = scope.launch {
-            animate(s(), currentMax, animationSpec = tween(320, easing = Emphasized)) { v, _ -> scroll = v }
+        scope.launch {
+            scrollState.scroll {
+                var prev = s()
+                animate(prev, currentMax, animationSpec = tween(320, easing = Emphasized)) { v, _ ->
+                    scrollBy(v - prev)
+                    prev = v
+                }
+            }
         }
     }
-    val drag = rememberDraggableState { delta -> scroll = (s() + delta).coerceIn(0f, currentMax) }
 
     Box(
-        modifier.draggable(
-            state = drag,
+        modifier.scrollable(
+            state = scrollState,
             orientation = Orientation.Vertical,
             // Only when something is folded: otherwise the swipe down closes the search.
             enabled = open && maxScroll > 0f,
-            onDragStarted = { motion?.cancel() },
-            onDragStopped = { velocity -> fling(velocity) },
+            flingBehavior = flingBehavior,
         ),
     ) {
         for (i in 0 until count) {
@@ -1401,7 +1455,7 @@ private fun SearchField(
     onQueryChange: (String) -> Unit,
     onGo: () -> Unit,
     focusRequester: FocusRequester,
-    onFocused: () -> Unit,
+    onFocused: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     SearchBar(
@@ -1425,7 +1479,7 @@ private fun SearchField(
                 },
                 modifier = Modifier
                     .focusRequester(focusRequester)
-                    .onFocusChanged { if (it.isFocused) onFocused() },
+                    .onFocusChanged { onFocused(it.isFocused) },
             )
         },
         expanded = false,
