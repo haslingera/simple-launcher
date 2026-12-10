@@ -9,6 +9,7 @@ import android.content.Intent
 import android.graphics.Color
 import android.os.Build
 import android.os.Bundle
+import android.view.WindowManager
 import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
@@ -201,7 +202,12 @@ class MainActivity : ComponentActivity() {
         val radius = (progress.coerceIn(0f, 1f) * MAX_BLUR_DP * resources.displayMetrics.density).roundToInt()
         if (radius == lastBlurRadius) return
         lastBlurRadius = radius
-        window.setBackgroundBlurRadius(radius)
+        // Blur everything behind the window (the wallpaper), full screen. The background-blur
+        // API only blurs behind the window's background drawable, which is transparent here,
+        // so it showed nothing.
+        if (radius > 0) window.addFlags(WindowManager.LayoutParams.FLAG_BLUR_BEHIND)
+        else window.clearFlags(WindowManager.LayoutParams.FLAG_BLUR_BEHIND)
+        window.attributes = window.attributes.apply { blurBehindRadius = radius }
     }
 
     private fun askedForLocation(): Boolean =
