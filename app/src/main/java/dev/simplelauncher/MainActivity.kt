@@ -73,7 +73,6 @@ class MainActivity : ComponentActivity() {
         }
 
         watchWallpaper()
-        hideStatusBar()
 
         if (savedInstanceState == null) {
             if (!askToBecomeHome()) askForLocationOnce()
@@ -159,18 +158,6 @@ class MainActivity : ComponentActivity() {
         super.onDetachedFromWindow()
     }
 
-    override fun onWindowFocusChanged(hasFocus: Boolean) {
-        super.onWindowFocusChanged(hasFocus)
-        if (hasFocus) hideStatusBar()
-    }
-
-    /** The status bar stays hidden; swiping in from the top edge shows it briefly. */
-    private fun hideStatusBar() {
-        WindowCompat.getInsetsController(window, window.decorView).apply {
-            systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-            hide(WindowInsetsCompat.Type.statusBars())
-        }
-    }
 
     /**
      * Pulls down the notification shade. There is no public API for this; launchers use

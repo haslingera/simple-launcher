@@ -88,6 +88,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.SolidColor
@@ -137,12 +139,12 @@ private val ArmDistance = 130.dp
 
 /** The clock goes ahead of the hint by this factor, and shrinks to this size once the sheet is up. */
 private const val CLOCK_LEAD = 1.25f
-private const val CLOCK_OPEN_SCALE = 0.6f
+private const val CLOCK_OPEN_SCALE = 0.9f
 
 /** 4.5 rows visible: the top half-row fades out, showing that there is more to scroll to. */
 private val RowHeight = 60.dp
 private val ListHeight = RowHeight * 4.5f
-private val FadeHeight = 80.dp
+private val FadeHeight = 120.dp
 /** (position within the fade, alpha) */
 private val FadeStops = listOf(0f to 0f, 0.125f to 0.03f, 0.25f to 0.12f, 0.375f to 0.28f, 0.5f to 0.5f,
     0.625f to 0.72f, 0.75f to 0.88f, 0.875f to 0.97f, 1f to 1f)
@@ -150,8 +152,6 @@ private val FadeStops = listOf(0f to 0f, 0.125f to 0.03f, 0.25f to 0.12f, 0.375f
 /** Search bar (56dp) plus its 8dp gap above and 16dp gap to the keyboard. */
 private val BarBlock = 80.dp
 
-/** Extra sheet below the screen edge, so the opening bounce never shows a gap under it. */
-private val SheetOverscroll = 64.dp
 
 /**
  * How long an animation over [distanceDp] takes after a release at [velocityDpPerMs]: it carries
@@ -295,11 +295,6 @@ fun LauncherScreen(
     val bandStiffnessPx = with(density) { BandStiffness.toPx() }
     fun band(pullPx: Float) = bandMaxPx * (1f - exp(-maxOf(pullPx, 0f) / bandStiffnessPx))
 
-    val hintAlpha by animateFloatAsState(
-        targetValue = if (armed || searchOpen) 0f else 0.85f,
-        animationSpec = tween(150),
-        label = "hint",
-    )
 
     Box(
         Modifier
@@ -392,20 +387,20 @@ fun LauncherScreen(
                     scaleX = scale
                     scaleY = scale
                 },
-            hintModifier = Modifier.graphicsLayer {
-                translationY = -band(pull.value)
-                alpha = hintAlpha
-            },
         )
 
-        // Stays composed until the keyboard is fully gone, so the text field never disconnects
-        // from it while it is still animating.
+        // Always there: the search bar sits at the bottom of the home screen and rides up with
+        // the keyboard. Tapping it, or swiping up, opens the search.
         val imeShowing = WindowInsets.ime.getBottom(density) > 0
-        if (searchOpen || imeShowing || progress.value > 0f) {
+        run {
             SearchContent(
                 open = searchOpen,
+                imeShowing = imeShowing,
+                listAlpha = { progress.value.coerceIn(0f, 1f) },
+                onFieldFocused = { if (!searchOpen) open(CLOSE_MS) },
                 sheetModifier = Modifier.graphicsLayer {
-                    translationY = (1f - progress.value) * size.height + SheetOverscroll.toPx()
+                    // The rubber band holds the bar back while pulling up.
+                    translationY = -band(pull.value)
                 },
                 onContentHeight = { sheetContentHeight = it.toFloat() },
                 query = query,
@@ -449,7 +444,6 @@ private fun HomeContent(
     onRequestLocation: () -> Unit,
     textColor: Color,
     clockModifier: Modifier,
-    hintModifier: Modifier,
 ) {
     val context = LocalContext.current
     val now by produceState(LocalDateTime.now()) {
@@ -459,9 +453,6 @@ private fun HomeContent(
         }
     }
     val locale = Locale.getDefault()
-    val timeText = now.format(
-        DateTimeFormatter.ofPattern(if (DateFormat.is24HourFormat(context)) "HH:mm" else "h:mm", locale)
-    )
     val dateText = now.format(
         DateTimeFormatter.ofPattern(DateFormat.getBestDateTimePattern(locale, "EEEdMMM"), locale)
     )
@@ -484,13 +475,8 @@ private fun HomeContent(
         Spacer(Modifier.weight(1f))
         Column(clockModifier, horizontalAlignment = Alignment.CenterHorizontally) {
         Text(
-            timeText,
-            style = type.displayLarge.copy(fontWeight = FontWeight.Black),
-            color = onWallpaper,
-        )
-        Text(
             infoLine,
-            style = type.titleMedium,
+            style = type.titleLarge.copy(fontWeight = FontWeight.SemiBold),
             color = onWallpaper,
             textAlign = TextAlign.Center,
         )
@@ -509,20 +495,18 @@ private fun HomeContent(
             )
         }
         }
-        Spacer(Modifier.height(40.dp))
-        Text(
-            stringResource(R.string.swipe_hint),
-            style = type.labelLarge,
-            color = onWallpaper.copy(alpha = 0.85f),
-            modifier = hintModifier,
-        )
-        Spacer(Modifier.height(24.dp))
+        // Centred in the space above the search bar.
+        Spacer(Modifier.weight(1f))
+        Spacer(Modifier.height(BarBlock))
     }
 }
 
 @Composable
 private fun SearchContent(
     open: Boolean,
+    imeShowing: Boolean,
+    listAlpha: () -> Float,
+    onFieldFocused: () -> Unit,
     sheetModifier: Modifier,
     onContentHeight: (Int) -> Unit,
     query: String,
@@ -539,11 +523,17 @@ private fun SearchContent(
 ) {
     val focus = remember { FocusRequester() }
     val keyboard = LocalSoftwareKeyboardController.current
+    val focusManager = LocalFocusManager.current
     LaunchedEffect(open) {
         if (open) {
             focus.requestFocus()
             keyboard?.show()
         }
+    }
+    // Let go of the field only once the keyboard is fully gone (dropping it earlier made the
+    // keyboard jump), so the next tap on the bar opens the search again.
+    LaunchedEffect(open, imeShowing) {
+        if (!open && !imeShowing) focusManager.clearFocus()
     }
     val density = LocalDensity.current
     val dismissDistance = with(density) { 56.dp.toPx() }
@@ -603,11 +593,16 @@ private fun SearchContent(
                 // its top half-row fades out.
                 LazyColumn(
                     reverseLayout = true,
-                    contentPadding = PaddingValues(bottom = BarBlock - 16.dp),
+                    userScrollEnabled = open,
+                    // Top padding: scrolled to the end, the last row rests below the fade, fully visible.
+                    contentPadding = PaddingValues(top = FadeHeight, bottom = BarBlock - 16.dp),
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(ListHeight + BarBlock - 16.dp)
-                        .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+                        .graphicsLayer {
+                            compositingStrategy = CompositingStrategy.Offscreen
+                            alpha = listAlpha()
+                        }
                         .drawWithContent {
                             drawContent()
                             drawRect(
@@ -670,6 +665,7 @@ private fun SearchContent(
                         if (top != null) onLaunch(top) else if (query.isNotBlank()) onSearchWeb()
                     },
                     focusRequester = focus,
+                    onFocused = onFieldFocused,
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
                         .padding(start = 12.dp, end = 12.dp, bottom = 16.dp),
@@ -677,7 +673,6 @@ private fun SearchContent(
             }
             // The larger of navigation bar and keyboard, never both (stacking them overshot).
             Spacer(Modifier.windowInsetsBottomHeight(WindowInsets.navigationBars.union(WindowInsets.ime)))
-            Spacer(Modifier.height(SheetOverscroll))
         }
     }
 }
@@ -808,6 +803,7 @@ private fun SearchField(
     onQueryChange: (String) -> Unit,
     onGo: () -> Unit,
     focusRequester: FocusRequester,
+    onFocused: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     SearchBar(
@@ -829,7 +825,9 @@ private fun SearchField(
                 } else {
                     null
                 },
-                modifier = Modifier.focusRequester(focusRequester),
+                modifier = Modifier
+                    .focusRequester(focusRequester)
+                    .onFocusChanged { if (it.isFocused) onFocused() },
             )
         },
         expanded = false,
