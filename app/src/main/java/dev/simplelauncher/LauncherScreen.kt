@@ -154,7 +154,6 @@ private val Emphasized = CubicBezierEasing(0.2f, 0f, 0f, 1f)
 private val Bounce = CubicBezierEasing(0.34f, 1.18f, 0.64f, 1f)
 
 /** The cards' pop-in: a soft settle with the slightest overshoot. */
-private val SoftSettle = CubicBezierEasing(0.3f, 1.1f, 0.6f, 1f)
 
 /** Default close length (back, tap outside); a swipe down uses the finger's speed instead. */
 private const val CLOSE_MS = 220
@@ -180,9 +179,8 @@ private const val STACK_ICONS = 2
 private val PileFront = 34.dp
 private const val PILE_SHRINK = 0.78f
 private val PilePeek = 5.dp
-/** Card pop-in when closing: starts once the keyboard is this far down; the second card later. */
-private const val POP_AT_KEYBOARD = 0.2f
-private const val POP_GAP_MS = 100L
+/** Coming out of the search, the cards fade in over this last share of the keyboard's way down. */
+private const val CARDS_FADE_IN = 0.2f
 
 /** Size of a folded icon at stack depth [d] (0 = front). */
 private fun pileSize(d: Float): Dp = PileFront * PILE_SHRINK.pow(d)
@@ -308,8 +306,21 @@ fun LauncherScreen(
     // The keyboard's height, remembered from its last appearance, so the screen-time block can
     // head for its final spot before the keyboard has finished (or even started) sliding in.
     val imeTargetBottom = WindowInsets.imeAnimationTarget.getBottom(density)
+    // The keyboard's height once it has been at rest for a moment. While sliding in (above all
+    // when reopening while it was still going down) the keyboard briefly reports a taller height
+    // than it shows (its other layout). Used for the layout, that made the screen time sit too
+    // high and drop once the keyboard settled, and lifted the bar too high: both jumps.
+    val liveImeTop = WindowInsets.ime.getBottom(density).toFloat()
+    var restingKeyboard by remember { mutableFloatStateOf(0f) }
+    LaunchedEffect(liveImeTop, imeTargetBottom) {
+        if (liveImeTop > 0f && kotlin.math.abs(liveImeTop - imeTargetBottom) < 2f) {
+            delay(250)
+            restingKeyboard = liveImeTop
+        }
+    }
     var keyboardHeight by remember { mutableFloatStateOf(0f) }
-    if (imeTargetBottom > 0) keyboardHeight = imeTargetBottom.toFloat()
+    if (restingKeyboard > 0f) keyboardHeight = restingKeyboard
+    else if (imeTargetBottom > 0) keyboardHeight = imeTargetBottom.toFloat()
     val navBarHeight = WindowInsets.navigationBars.getBottom(density).toFloat()
     val openBottom = maxOf(navBarHeight, if (keyboardHeight > 0f) keyboardHeight else rootHeight * 0.38f)
 
@@ -404,7 +415,7 @@ fun LauncherScreen(
             if (target > 0f && kotlin.math.abs(live - target) < 2f) settled = live
             if (settled <= 0f || progress.isRunning) return@collect
             val hiding = target <= 0f || live < settled * 0.85f
-            keyboardLeaving = hiding && live <= settled * POP_AT_KEYBOARD
+            keyboardLeaving = hiding
             if (!hiding) {
                 // Up, still settling, or back up after a cancelled back swipe: fully shown.
                 if (progress.value != 1f) progress.snapTo(1f)
@@ -416,36 +427,12 @@ fun LauncherScreen(
         }
     }
 
-    // The cards: they drop away when the search opens, and pop in one after the other once it is
-    // fully closed (keyboard down), or shortly after the home screen comes back into view.
-    val pops = remember { List(2) { Animatable(0f) } }
-    // Fades the cards out when the search opens; back to 1 when they pop in.
-    val cardsVisible = remember { Animatable(0f) }
-    var seenReturn by remember { mutableIntStateOf(returnSignal) }
+    // The cards: they fade away when the search opens. Coming out of the search they ride down
+    // on top of the bar and fade in over the keyboard's last stretch (see BentoCards' alpha).
+    val cardsVisible = remember { Animatable(1f) }
     val showCards = !searchOpen || keyboardLeaving
-    LaunchedEffect(showCards, returnSignal) {
-        if (!showCards) {
-            cardsVisible.animateTo(0f, tween(120))
-            return@LaunchedEffect
-        }
-        val fromReturn = returnSignal != seenReturn
-        seenReturn = returnSignal
-        if (fromReturn) {
-            cardsVisible.snapTo(0f)
-            pops.forEach { it.snapTo(0f) }
-        }
-        // Closing: start while the keyboard is still on its way down, not once it is gone.
-        if (!keyboardLeaving) snapshotFlow { liveImeNow }.first { it <= keyboardHeight * POP_AT_KEYBOARD }
-        if (fromReturn) delay(80)
-        if (cardsVisible.value < 1f) pops.forEach { it.snapTo(0f) }
-        cardsVisible.snapTo(1f)
-        // Staggered: the second starts while the first is still settling.
-        pops.forEachIndexed { i, a ->
-            launch {
-                delay(i * POP_GAP_MS)
-                a.animateTo(1f, tween(360, easing = SoftSettle))
-            }
-        }
+    LaunchedEffect(showCards) {
+        if (showCards) cardsVisible.snapTo(1f) else cardsVisible.animateTo(0f, tween(120))
     }
 
     // The keyboard came up for the bar while the search is closed (e.g. a tap on a bar that
@@ -600,16 +587,10 @@ fun LauncherScreen(
         // the keyboard. Tapping it, or swiping up, opens the search.
         val liveIme = WindowInsets.ime.getBottom(density).toFloat()
         val imeShowing = liveIme > 0f
-        // The keyboard's height once it has been at rest for a moment. Reopening the search
-        // while the keyboard was still going down, the keyboard briefly reported a taller height
-        // than it showed (its other layout), which lifted the bar too high for a few frames and
-        // then dropped it. The bar never rides higher than this.
-        var restingKeyboard by remember { mutableFloatStateOf(0f) }
-        LaunchedEffect(liveIme, imeTargetBottom) {
-            if (liveIme > 0f && kotlin.math.abs(liveIme - imeTargetBottom) < 2f) {
-                delay(250)
-                restingKeyboard = liveIme
-            }
+        // Our own keyboard's height, never above its resting height (see restingKeyboard).
+        fun ownLift(): Float {
+            val ownIme = if (searchOpen || closingWithKeyboard) liveIme else 0f
+            return if (restingKeyboard > 0f) minOf(ownIme, restingKeyboard) else ownIme
         }
         val p = progress.value.coerceIn(0f, 1f)
         // 4 rows (and the stack) when today's screen time shows above them; without it, the
@@ -634,8 +615,7 @@ fun LauncherScreen(
                 // the keyboard (the jump).
                 // Only our own keyboard: while closed, a keyboard reported from another app (e.g.
                 // when swiping home from one) must not lift the bar.
-                val ownIme = if (searchOpen || closingWithKeyboard) liveIme else 0f
-                val lift = if (restingKeyboard > 0f) minOf(ownIme, restingKeyboard) else ownIme
+                val lift = ownLift()
                 // The rubber band holds the bar back while pulling up.
                 translationY = -band(pullValue()) - (maxOf(navBarHeight, lift) - navBarHeight)
             },
@@ -667,9 +647,19 @@ fun LauncherScreen(
                 .align(Alignment.BottomCenter)
                 .navigationBarsPadding()
                 .padding(start = homeInset, end = homeInset, bottom = BarBlock)
-                .graphicsLayer { translationY = -band(pullValue()) * CARDS_LEAD },
-            pop = { i -> pops[i].value },
-            visible = { cardsVisible.value },
+                .graphicsLayer {
+                    // On top of the bar: held by the rubber band, and riding down with the bar
+                    // (and keyboard) when the search closes.
+                    val lift = ownLift()
+                    translationY = -band(pullValue()) * CARDS_LEAD - (maxOf(navBarHeight, lift) - navBarHeight)
+                },
+            visible = {
+                // Fade in over the last fifth of the keyboard's way down.
+                val lift = ownLift()
+                val fadeSpan = keyboardHeight * CARDS_FADE_IN
+                val fade = if (lift <= 0f || fadeSpan <= 0f) 1f else ((fadeSpan - lift) / fadeSpan).coerceIn(0f, 1f)
+                cardsVisible.value * fade
+            },
         )
     }
 
@@ -746,22 +736,11 @@ private fun BentoCards(
     onWeather: () -> Unit,
     onScreenTime: () -> Unit,
     modifier: Modifier,
-    /** Per card, 0 = hidden, 1 = shown (see the pop-in in [LauncherScreen]). */
-    pop: (Int) -> Float,
     /** 0 = hidden (search open), 1 = shown. */
     visible: () -> Float,
 ) {
     val locale = Locale.getDefault()
-    fun Modifier.popIn(i: Int) = graphicsLayer {
-        val a = pop(i)
-        // Fades in with the pop, as in the mock-up (appearing at 70% straight away read as the
-        // cards being there at once, then pressed down and popping up).
-        alpha = visible() * a.coerceIn(0f, 1f)
-        val scale = 0.97f + 0.03f * a
-        scaleX = scale
-        scaleY = scale
-        translationY = (1f - a) * 6.dp.toPx()
-    }
+    fun Modifier.popIn(@Suppress("UNUSED_PARAMETER") i: Int) = graphicsLayer { alpha = visible() }
     Row(modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         BentoCard(
             value = weather?.let { "${it.temperature}${it.unit}" } ?: "–",
