@@ -48,6 +48,7 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicTextField
@@ -386,28 +387,6 @@ fun LauncherScreen(
                 }
             },
     ) {
-        // Home: the bento cards, right above the search bar.
-        BentoCards(
-            weather = weather,
-            hasLocationPermission = vm.hasLocationPermission(),
-            screenTime = screenTime,
-            enabled = !searchOpen,
-            onWeather = { if (weather != null) forecastOpen = true else onRequestLocation() },
-            onScreenTime = vm::openScreenTime,
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .navigationBarsPadding()
-                .padding(start = homeInset, end = homeInset, bottom = BarBlock)
-                .graphicsLayer {
-                    val p = progress.value.coerceIn(0f, 1f)
-                    translationY = -band(pull.value) * CARDS_LEAD - p * 24.dp.toPx()
-                    alpha = (1f - p * 1.6f).coerceIn(0f, 1f)
-                    val scale = 1f - p * 0.04f
-                    scaleX = scale
-                    scaleY = scale
-                },
-        )
-
         // Searching: today's screen time, centred in the space above the results.
         screenTime?.let { ms ->
             Box(
@@ -441,8 +420,15 @@ fun LauncherScreen(
         // the keyboard. Tapping it, or swiping up, opens the search.
         val imeShowing = WindowInsets.ime.getBottom(density) > 0
         val p = progress.value.coerceIn(0f, 1f)
+        // 4.5 rows when today's screen time shows above them; without it, the results may use
+        // all the space up to the status bar.
+        val statusBarHeight = WindowInsets.statusBars.getTop(density).toFloat()
+        val listHeight = if (screenTime != null || rootHeight == 0f) ListHeight else with(density) {
+            (rootHeight - openBottom - statusBarHeight).toDp() - BarBlock - 8.dp
+        }.coerceAtLeast(ListHeight)
         SearchContent(
             open = searchOpen,
+            listHeight = listHeight,
             imeShowing = imeShowing,
             listAlpha = { progress.value.coerceIn(0f, 1f) },
             barInset = homeInset + (OpenInset - homeInset) * p,
@@ -464,6 +450,29 @@ fun LauncherScreen(
                 if (velocityDpPerMs == null) close()
                 else close(durationFor(velocityDpPerMs, openBottom / density.density))
             },
+        )
+
+        // Home: the bento cards, right above the search bar. Drawn last: the search layer covers
+        // the whole screen, and Compose gives a touch only to the topmost sibling under it.
+        BentoCards(
+            weather = weather,
+            hasLocationPermission = vm.hasLocationPermission(),
+            screenTime = screenTime,
+            enabled = !searchOpen,
+            onWeather = { if (weather != null) forecastOpen = true else onRequestLocation() },
+            onScreenTime = vm::openScreenTime,
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .navigationBarsPadding()
+                .padding(start = homeInset, end = homeInset, bottom = BarBlock)
+                .graphicsLayer {
+                    val p = progress.value.coerceIn(0f, 1f)
+                    translationY = -band(pull.value) * CARDS_LEAD - p * 24.dp.toPx()
+                    alpha = (1f - p * 1.6f).coerceIn(0f, 1f)
+                    val scale = 1f - p * 0.04f
+                    scaleX = scale
+                    scaleY = scale
+                },
         )
     }
 
@@ -537,21 +546,22 @@ private fun BentoCards(
 @Composable
 private fun BentoCard(value: String, label: String, icon: Int, enabled: Boolean, onClick: () -> Unit, modifier: Modifier) {
     val colors = MaterialTheme.colorScheme
-    Surface(
-        onClick = onClick,
-        enabled = enabled,
-        shape = RoundedCornerShape(24.dp),
-        color = colors.surfaceContainerHigh,
-        contentColor = colors.onSurface,
-        modifier = modifier.height(CardHeight),
+    // A plain box rather than a Surface: hidden while searching, it must not catch any touch.
+    Box(
+        modifier
+            .height(CardHeight)
+            .clip(RoundedCornerShape(24.dp))
+            .background(colors.surfaceContainerHigh)
+            .then(if (enabled) Modifier.clickable(onClick = onClick) else Modifier),
     ) {
         Column(
-            Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+            Modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterVertically),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     value,
+                    color = colors.onSurface,
                     style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Bold),
                     maxLines = 1,
                     modifier = Modifier.weight(1f),
@@ -635,6 +645,7 @@ private fun ForecastSheet(weather: Weather) {
 @Composable
 private fun SearchContent(
     open: Boolean,
+    listHeight: Dp,
     imeShowing: Boolean,
     listAlpha: () -> Float,
     barInset: Dp,
@@ -717,7 +728,7 @@ private fun SearchContent(
             Box(
                 Modifier
                     .fillMaxWidth()
-                    .height(ListHeight + BarBlock),
+                    .height(listHeight + BarBlock),
             ) {
                 // Best match at the bottom, right above the search bar. The list runs down behind
                 // the bar, so rows scroll away under it; the top half-row is simply cut off.
@@ -728,7 +739,7 @@ private fun SearchContent(
                     contentPadding = PaddingValues(top = ListTopPadding, bottom = BarBlock - BarGap),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(ListHeight + BarBlock - BarGap)
+                        .height(listHeight + BarBlock - BarGap)
                         .graphicsLayer {
                             compositingStrategy = CompositingStrategy.Offscreen
                             alpha = listAlpha()
