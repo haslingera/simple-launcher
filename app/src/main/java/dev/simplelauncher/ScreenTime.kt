@@ -47,28 +47,44 @@ class ScreenTime(private val context: Context) {
         val event = UsageEvents.Event()
         val ignored = homePackages() + setOf(context.packageName, "com.android.systemui")
 
-        // Per app: which of its activities are in front, and since when the app has been.
+        // Per app: which of its activities are in front, and since when it has been counted.
+        // Time only counts while the screen is on and unlocked. Locking pauses the count but
+        // remembers what is in front: some apps don't report themselves again after unlocking,
+        // and forgetting them lost their time until the next app switch.
         val inFront = HashMap<String, MutableSet<String>>()
         val since = HashMap<String, Long>()
+        var screenOn = true
+        var unlocked = true
         var total = 0L
         fun add(from: Long, to: Long) {
             val start = maxOf(from, midnight)
             if (to > start) total += to - start
         }
-        fun closeAll(at: Long) {
+        fun counting() = screenOn && unlocked
+        fun pauseAll(at: Long) {
             since.values.forEach { add(it, at) }
             since.clear()
-            inFront.clear()
+        }
+        fun resumeAll(at: Long) {
+            inFront.forEach { (pkg, set) -> if (set.isNotEmpty() && pkg !in since) since[pkg] = at }
+        }
+        fun setState(at: Long, on: Boolean = screenOn, open: Boolean = unlocked) {
+            val was = counting()
+            screenOn = on
+            unlocked = open
+            if (was && !counting()) pauseAll(at)
+            if (!was && counting()) resumeAll(at)
         }
         while (events.hasNextEvent()) {
             events.getNextEvent(event)
             val pkg = event.packageName ?: continue
             val activity = event.className ?: ""
+            val at = event.timeStamp
             when (event.eventType) {
                 UsageEvents.Event.ACTIVITY_RESUMED -> {
                     if (pkg in ignored) continue
                     val set = inFront.getOrPut(pkg) { mutableSetOf() }
-                    if (set.isEmpty()) since[pkg] = event.timeStamp
+                    if (set.isEmpty() && counting()) since[pkg] = at
                     set += activity
                 }
                 UsageEvents.Event.ACTIVITY_PAUSED, UsageEvents.Event.ACTIVITY_STOPPED -> {
@@ -76,14 +92,16 @@ class ScreenTime(private val context: Context) {
                     set -= activity
                     if (set.isEmpty()) {
                         inFront.remove(pkg)
-                        since.remove(pkg)?.let { add(it, event.timeStamp) }
+                        since.remove(pkg)?.let { add(it, at) }
                     }
                 }
-                UsageEvents.Event.SCREEN_NON_INTERACTIVE, UsageEvents.Event.KEYGUARD_SHOWN ->
-                    closeAll(event.timeStamp)
+                UsageEvents.Event.SCREEN_NON_INTERACTIVE -> setState(at, on = false)
+                UsageEvents.Event.SCREEN_INTERACTIVE -> setState(at, on = true)
+                UsageEvents.Event.KEYGUARD_SHOWN -> setState(at, open = false)
+                UsageEvents.Event.KEYGUARD_HIDDEN -> setState(at, open = true)
             }
         }
-        closeAll(now)
+        if (counting()) pauseAll(now)
         return total
     }
 

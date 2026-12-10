@@ -1132,8 +1132,8 @@ private fun StackRow(
                 scaleX = rowScale
                 scaleY = rowScale
                 transformOrigin = TransformOrigin(0f, 0.5f)
-                // In the stack: the front icon at the right, others to its left; one more fades
-                // in from the left as the front one leaves. Further ones are not drawn.
+                // In the stack: the front icon at the left, others behind it to the right; one
+                // more fades in at the right as the front one leaves. Further ones are not drawn.
                 val d = depth()
                 alpha = when {
                     t > 0f || alone > 0f -> 1f
@@ -1161,9 +1161,9 @@ private fun StackRow(
                     val scale = (small + (1f - small) * t) * (1f - alone) + alone
                     scaleX = scale
                     scaleY = scale
-                    // Stack slot: the front (depth 0) at the right end; deeper ones to the left.
-                    val d = depth().coerceIn(0f, STACK_ICONS.toFloat())
-                    val slot = (STACK_ICONS - 1 - d).coerceAtLeast(-1f)
+                    // Stack slot: the front (depth 0) at the left end, right where the row's icon
+                    // goes, so it drops straight down; deeper ones behind it to the right.
+                    val slot = depth().coerceIn(0f, STACK_ICONS.toFloat())
                     val stackX = (StackIconStep * slot - 6.dp).toPx()
                     translationX = stackX * (1f - t) * (1f - alone)
                 }
