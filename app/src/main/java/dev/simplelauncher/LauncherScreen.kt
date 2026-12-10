@@ -776,7 +776,9 @@ private fun SearchContent(
                 LazyColumn(
                     state = listState,
                     reverseLayout = true,
-                    userScrollEnabled = open,
+                    // Only when there is something to scroll: otherwise the list would swallow the
+                    // swipe down that closes the search (e.g. while it is empty).
+                    userScrollEnabled = open && (listState.canScrollForward || listState.canScrollBackward),
                     contentPadding = PaddingValues(top = ListTopPadding, bottom = BarBlock - BarGap),
                     modifier = Modifier
                         .fillMaxWidth()
