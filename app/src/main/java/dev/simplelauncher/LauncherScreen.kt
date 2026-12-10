@@ -39,7 +39,12 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
+import androidx.compose.material3.ListItem
+import androidx.compose.material3.ListItemDefaults
+import androidx.compose.material3.SearchBar
+import androidx.compose.material3.SearchBarDefaults
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -57,6 +62,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
@@ -100,6 +106,7 @@ fun LauncherScreen(
     wallpaperColors: WallpaperTextColors,
     onBackdropProgress: (Float) -> Unit,
     onRequestLocation: () -> Unit,
+    onExpandNotifications: () -> Unit,
 ) {
     val scope = rememberCoroutineScope()
     val keyboard = LocalSoftwareKeyboardController.current
@@ -184,9 +191,16 @@ fun LauncherScreen(
             .pointerInput(searchOpen) {
                 if (searchOpen) return@pointerInput
                 val distance = size.height * 0.3f
+                val pullDown = 48.dp.toPx()
                 val velocity = VelocityTracker()
+                var downward = 0f
+                var shadeOpened = false
                 detectVerticalDragGestures(
-                    onDragStart = { velocity.resetTracking() },
+                    onDragStart = {
+                        velocity.resetTracking()
+                        downward = 0f
+                        shadeOpened = false
+                    },
                     onDragEnd = {
                         val vy = velocity.calculateVelocity().y
                         if (progress.value > 0.35f || vy < -1200f) open() else close()
@@ -195,7 +209,17 @@ fun LauncherScreen(
                 ) { change, dy ->
                     velocity.addPosition(change.uptimeMillis, change.position)
                     change.consume()
-                    scope.launch { progress.snapTo((progress.value - dy / distance).coerceIn(0f, 1f)) }
+                    if (progress.value == 0f && dy > 0f) {
+                        // Pulling down on the home screen opens the notification shade.
+                        downward += dy
+                        if (downward > pullDown && !shadeOpened) {
+                            shadeOpened = true
+                            onExpandNotifications()
+                        }
+                    } else {
+                        downward = 0f
+                        scope.launch { progress.snapTo((progress.value - dy / distance).coerceIn(0f, 1f)) }
+                    }
                 }
             },
     ) {
@@ -271,7 +295,7 @@ private fun HomeContent(
         Spacer(Modifier.weight(1f))
         Text(
             timeText,
-            style = type.displayLarge.copy(fontWeight = FontWeight.Bold),
+            style = type.displayLarge.copy(fontWeight = FontWeight.Black),
             color = onWallpaper,
         )
         Text(
@@ -362,9 +386,8 @@ private fun SearchContent(
                     indication = null,
                     onClick = onDismiss,
                 )
-                .padding(horizontal = 12.dp),
+                .padding(horizontal = 4.dp),
             verticalArrangement = Arrangement.Bottom,
-            horizontalAlignment = Alignment.End,
         ) {
             if (query.isNotBlank() && results.isEmpty()) {
                 Text(
@@ -395,15 +418,14 @@ private fun SearchContent(
             onQueryChange = onQueryChange,
             onGo = { results.firstOrNull()?.let(onLaunch) },
             focusRequester = focus,
-            // Same gap to the keyboard as to the screen edges.
-            modifier = Modifier.padding(start = 12.dp, end = 12.dp, top = 4.dp, bottom = 16.dp),
+            modifier = Modifier.padding(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 16.dp),
         )
     }
 }
 
 /**
- * One result: label then icon, right-aligned. The top match ([isDefault]) sits on a
- * tonal pill, showing that Enter opens it.
+ * One result, as a Material 3 one-line list item with the app icon leading, lined up under
+ * the search bar's icon. The top match ([isDefault]) sits on a tonal pill: Enter opens it.
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -420,36 +442,28 @@ private fun AppRow(
     val icon by produceState(cachedIcon(app), app.key) {
         if (value == null) value = loadIcon(app, iconPx)
     }
-
-    Row(
-        Modifier
-            .fillMaxWidth()
+    ListItem(
+        headlineContent = {
+            Text(app.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        },
+        leadingContent = {
+            Box(Modifier.size(IconSize)) {
+                icon?.let { Image(it, contentDescription = null, modifier = Modifier.size(IconSize)) }
+            }
+        },
+        colors = ListItemDefaults.colors(
+            containerColor = if (isDefault) colors.secondaryContainer else Color.Transparent,
+            headlineColor = if (isDefault) colors.onSecondaryContainer else colors.onSurface,
+        ),
+        modifier = Modifier
             .padding(vertical = 2.dp)
-            .background(if (isDefault) colors.secondaryContainer else Color.Transparent, CircleShape)
-            .combinedClickable(onClick = onClick, onLongClick = onLongClick)
-            .padding(start = 24.dp, end = RowInset, top = RowInset, bottom = RowInset),
-        horizontalArrangement = Arrangement.End,
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(
-            app.label,
-            style = MaterialTheme.typography.titleLarge,
-            color = if (isDefault) colors.onSecondaryContainer else colors.onSurface,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f, fill = false),
-        )
-        Spacer(Modifier.width(16.dp))
-        Box(Modifier.size(IconSize)) {
-            icon?.let { Image(it, contentDescription = null, modifier = Modifier.size(IconSize)) }
-        }
-    }
+            .clip(CircleShape)
+            .combinedClickable(onClick = onClick, onLongClick = onLongClick),
+    )
 }
 
-/**
- * A Material 3 search bar laid out like a result row: text right-aligned, the search icon
- * in the same 40dp slot as the app icons, so everything lines up on the right.
- */
+/** The Material 3 search bar (collapsed), with its standard leading search icon. */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun SearchField(
     query: String,
@@ -458,59 +472,33 @@ private fun SearchField(
     focusRequester: FocusRequester,
     modifier: Modifier = Modifier,
 ) {
-    val colors = MaterialTheme.colorScheme
-    val textStyle = MaterialTheme.typography.titleLarge.merge(TextStyle(textAlign = TextAlign.End))
-    Surface(
-        shape = CircleShape,
-        color = colors.surfaceContainerHigh,
-        modifier = modifier
-            .fillMaxWidth()
-            .height(IconSize + RowInset * 2),
-    ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.padding(start = 4.dp, end = RowInset),
-        ) {
-            if (query.isNotEmpty()) {
-                IconButton(onClick = { onQueryChange("") }) {
-                    Icon(Icons.Filled.Close, contentDescription = "Clear", tint = colors.onSurfaceVariant)
-                }
-            } else {
-                Spacer(Modifier.width(20.dp))
-            }
-            Box(Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) {
-                if (query.isEmpty()) {
-                    Text(
-                        stringResource(R.string.search_placeholder),
-                        style = textStyle,
-                        color = colors.onSurfaceVariant,
-                    )
-                }
-                BasicTextField(
-                    value = query,
-                    onValueChange = onQueryChange,
-                    singleLine = true,
-                    textStyle = textStyle.merge(TextStyle(color = colors.onSurface)),
-                    cursorBrush = SolidColor(colors.primary),
-                    keyboardOptions = KeyboardOptions(
-                        capitalization = KeyboardCapitalization.None,
-                        autoCorrectEnabled = false,
-                        imeAction = ImeAction.Go,
-                    ),
-                    keyboardActions = KeyboardActions(onGo = { onGo() }),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .focusRequester(focusRequester),
-                )
-            }
-            Spacer(Modifier.width(16.dp))
-            Box(Modifier.size(IconSize), contentAlignment = Alignment.Center) {
-                Icon(Icons.Filled.Search, contentDescription = null, tint = colors.onSurfaceVariant)
-            }
-        }
-    }
+    SearchBar(
+        inputField = {
+            SearchBarDefaults.InputField(
+                query = query,
+                onQueryChange = onQueryChange,
+                onSearch = { onGo() },
+                expanded = false,
+                onExpandedChange = {},
+                placeholder = { Text(stringResource(R.string.search_placeholder)) },
+                leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
+                trailingIcon = if (query.isNotEmpty()) {
+                    {
+                        IconButton(onClick = { onQueryChange("") }) {
+                            Icon(Icons.Filled.Close, contentDescription = "Clear")
+                        }
+                    }
+                } else {
+                    null
+                },
+                modifier = Modifier.focusRequester(focusRequester),
+            )
+        },
+        expanded = false,
+        onExpandedChange = {},
+        windowInsets = WindowInsets(0, 0, 0, 0),
+        modifier = modifier.fillMaxWidth(),
+    ) {}
 }
 
-/** App icon size, and the gap around it: equal on the top, bottom and right of every row. */
 private val IconSize = 40.dp
-private val RowInset = 8.dp

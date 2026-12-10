@@ -6,12 +6,13 @@ A minimal Android home screen built to reduce screen time.
   "swipe up to search apps" hint. No icons, no app drawer, no widgets.
 - **Swipe up:** the wallpaper blurs and darkens (following your finger), and a search
   field opens on top of the keyboard.
-- **Type:** matching apps appear right-aligned above the field, icon at the far right,
-  best match closest to your thumb. An empty search shows **no apps at all**.
+- **Type:** matching apps appear above the Material 3 search bar as list items, icon on
+  the left, best match closest to your thumb. An empty search shows **no apps at all**.
 - The top match is highlighted: pressing **Enter/Go** opens it. When only one app
   matches, it opens on its own. Long-press a result for app info.
 - Back, swiping down, the home button, or tapping empty space closes the search; the
   backdrop clears in step with the keyboard sliding away.
+- The status bar is hidden; swipe down on the home screen to pull down notifications.
 - On first start it asks to become your default home app.
 - Material 3 design, using your dynamic (wallpaper-based) colours on Android 12+.
   Home-screen text switches between a dark and a light palette tone to contrast with

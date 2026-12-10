@@ -1,6 +1,7 @@
 package dev.simplelauncher
 
 import android.Manifest
+import android.annotation.SuppressLint
 import android.app.WallpaperColors
 import android.app.WallpaperManager
 import android.app.role.RoleManager
@@ -20,6 +21,8 @@ import androidx.activity.viewModels
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import java.util.function.Consumer
 import kotlin.math.roundToInt
 
@@ -64,11 +67,13 @@ class MainActivity : ComponentActivity() {
                     wallpaperColors = wallpaperTextColors(wallpaperIsLight.value),
                     onBackdropProgress = ::setWallpaperBlur,
                     onRequestLocation = ::requestLocation,
+                    onExpandNotifications = ::expandNotifications,
                 )
             }
         }
 
         watchWallpaper()
+        hideStatusBar()
 
         if (savedInstanceState == null) {
             if (!askToBecomeHome()) askForLocationOnce()
@@ -152,6 +157,33 @@ class MainActivity : ComponentActivity() {
             blurListener?.let { windowManager.removeCrossWindowBlurEnabledListener(it) }
         }
         super.onDetachedFromWindow()
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) hideStatusBar()
+    }
+
+    /** The status bar stays hidden; swiping in from the top edge shows it briefly. */
+    private fun hideStatusBar() {
+        WindowCompat.getInsetsController(window, window.decorView).apply {
+            systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            hide(WindowInsetsCompat.Type.statusBars())
+        }
+    }
+
+    /**
+     * Pulls down the notification shade. There is no public API for this; launchers use
+     * StatusBarManager.expandNotificationsPanel(), which needs EXPAND_STATUS_BAR.
+     */
+    @SuppressLint("WrongConstant")
+    private fun expandNotifications() {
+        runCatching {
+            val statusBar = getSystemService("statusbar")
+            Class.forName("android.app.StatusBarManager")
+                .getMethod("expandNotificationsPanel")
+                .invoke(statusBar)
+        }
     }
 
     override fun onResume() {
