@@ -685,10 +685,22 @@ fun LauncherScreen(
 }
 
 @Composable
-private fun weatherIcon(weather: Weather?): Int = when {
-    weather == null -> R.drawable.ic_cloud
-    weather.code <= 1 -> if (weather.isDay) R.drawable.ic_sun else R.drawable.ic_moon
-    else -> R.drawable.ic_cloud
+private fun weatherIcon(weather: Weather?): Int =
+    if (weather == null) R.drawable.ic_w_cloud else weatherIcon(weather.code, weather.isDay)
+
+/** Material weather icon for a WMO weather code (as Open-Meteo reports it). */
+fun weatherIcon(code: Int, isDay: Boolean): Int = when (code) {
+    0, 1 -> if (isDay) R.drawable.ic_w_clear_day else R.drawable.ic_w_clear_night
+    2 -> if (isDay) R.drawable.ic_w_partly_day else R.drawable.ic_w_partly_night
+    3 -> R.drawable.ic_w_cloud
+    45, 48 -> R.drawable.ic_w_fog
+    51, 53, 55 -> R.drawable.ic_w_drizzle
+    61, 63, 80, 81 -> R.drawable.ic_w_rain
+    65, 82 -> R.drawable.ic_w_heavy_rain
+    56, 57, 66, 67 -> R.drawable.ic_w_sleet
+    in 71..77, 85, 86 -> R.drawable.ic_w_snow
+    in 95..99 -> R.drawable.ic_w_storm
+    else -> R.drawable.ic_w_cloud
 }
 
 /** The home screen's two cards: weather (narrower) and today's screen time, as wide as the bar. */
