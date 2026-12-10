@@ -122,7 +122,7 @@ fun LauncherScreen(
         scope.launch { if (animate) progress.animateTo(0f, tween(220)) else progress.snapTo(0f) }
     }
 
-    fun launch(app: AppEntry) {
+    fun launchApp(app: AppEntry) {
         launching = true
         vm.launch(app)
         // The search is cleared in onStop, once the app covers the launcher.
@@ -185,7 +185,7 @@ fun LauncherScreen(
                 query = query,
                 results = results,
                 onQueryChange = vm::setQuery,
-                onLaunch = ::launch,
+                onLaunch = ::launchApp,
                 onAppInfo = vm::openAppInfo,
                 onDismiss = { close() },
             )
