@@ -48,7 +48,9 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
         _query.value = q
     }
 
-    fun launch(app: AppEntry) = appRepo.launch(app)
+    fun launch(app: AppEntry): Boolean = appRepo.launch(app)
+
+    suspend fun icon(app: AppEntry, sizePx: Int) = withContext(Dispatchers.IO) { appRepo.icon(app, sizePx) }
 
     fun openAppInfo(app: AppEntry) = appRepo.openAppInfo(app)
 

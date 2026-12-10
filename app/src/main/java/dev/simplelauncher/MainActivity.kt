@@ -1,10 +1,12 @@
 package dev.simplelauncher
 
 import android.Manifest
+import android.app.role.RoleManager
 import android.content.Intent
 import android.graphics.Color
 import android.os.Build
 import android.os.Bundle
+import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
@@ -28,6 +30,9 @@ class MainActivity : ComponentActivity() {
     private var blurListener: Consumer<Boolean>? = null
     private var lastBlurRadius = -1
 
+    private val homeRole =
+        registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { askForLocationOnce() }
+
     private val locationPermission =
         registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
             if (granted) vm.refreshWeather(force = true)
@@ -41,15 +46,41 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
 
         setContent {
-            LauncherScreen(
-                vm = vm,
-                resetSignal = resetSignal.intValue,
-                blurAvailable = blurAvailable.value,
-                onBackdropProgress = ::setWallpaperBlur,
-                onRequestLocation = ::requestLocation,
-            )
+            LauncherTheme {
+                LauncherScreen(
+                    vm = vm,
+                    resetSignal = resetSignal.intValue,
+                    blurAvailable = blurAvailable.value,
+                    onBackdropProgress = ::setWallpaperBlur,
+                    onRequestLocation = ::requestLocation,
+                )
+            }
         }
 
+        if (savedInstanceState == null) {
+            if (!askToBecomeHome()) askForLocationOnce()
+        }
+    }
+
+    /**
+     * Asks the user to make this their default home app, if it isn't already.
+     * Returns true if a prompt was shown.
+     */
+    private fun askToBecomeHome(): Boolean {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            val roles = getSystemService(RoleManager::class.java) ?: return false
+            if (!roles.isRoleAvailable(RoleManager.ROLE_HOME) || roles.isRoleHeld(RoleManager.ROLE_HOME)) return false
+            homeRole.launch(roles.createRequestRoleIntent(RoleManager.ROLE_HOME))
+            return true
+        }
+        val home = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
+        val current = packageManager.resolveActivity(home, 0)?.activityInfo?.packageName
+        if (current == packageName) return false
+        homeRole.launch(Intent(Settings.ACTION_HOME_SETTINGS))
+        return true
+    }
+
+    private fun askForLocationOnce() {
         if (!vm.hasLocationPermission() && !askedForLocation()) requestLocation()
     }
 

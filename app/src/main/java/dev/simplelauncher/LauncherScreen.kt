@@ -4,15 +4,13 @@ import android.text.format.DateFormat
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
@@ -22,23 +20,31 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imeAnimationTarget
 import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.layout.systemBarsPadding
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -55,6 +61,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
@@ -69,18 +76,20 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
 import java.util.Locale
-import androidx.compose.material3.Text
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
-private val shadow = Shadow(Color.Black.copy(alpha = 0.45f), Offset(0f, 2f), 10f)
-private val baseText = TextStyle(color = Color.White, shadow = shadow)
+/** Text drawn straight on the wallpaper gets a soft shadow so it reads on bright images. */
+private val wallpaperShadow = Shadow(Color.Black.copy(alpha = 0.4f), Offset(0f, 1.5f), 8f)
+
+/** With a single match left, it opens after this pause (so you can see what is opening). */
+private const val AUTO_LAUNCH_DELAY_MS = 250L
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -95,7 +104,7 @@ fun LauncherScreen(
     val keyboard = LocalSoftwareKeyboardController.current
     val density = LocalDensity.current
 
-    // 0 = plain wallpaper, 1 = blurred + darkened with search open. Follows the finger while swiping.
+    // 0 = plain wallpaper, 1 = blurred + darkened with search open. Follows the finger while swiping up.
     val progress = remember { Animatable(0f) }
     var searchOpen by remember { mutableStateOf(false) }
     var launching by remember { mutableStateOf(false) }
@@ -119,30 +128,45 @@ fun LauncherScreen(
         launching = false
         vm.setQuery("")
         keyboard?.hide()
-        scope.launch { if (animate) progress.animateTo(0f, tween(220)) else progress.snapTo(0f) }
+        scope.launch {
+            // Same length and easing as the keyboard's own slide, so both move together.
+            if (animate) progress.animateTo(0f, tween(250, easing = FastOutSlowInEasing)) else progress.snapTo(0f)
+        }
     }
 
     fun launchApp(app: AppEntry) {
+        if (launching) return
         launching = true
-        vm.launch(app)
-        // The search is cleared in onStop, once the app covers the launcher.
+        // On success the search is cleared in onStop, once the app covers the launcher.
+        if (!vm.launch(app)) launching = false
     }
 
     LaunchedEffect(resetSignal) {
         if (resetSignal > 0) close(animate = false)
     }
 
-    // Dismissing the keyboard closes the search: the search bar lives on top of it.
-    val imeVisible = WindowInsets.isImeVisible
+    // Close the search the moment the keyboard *starts* to hide (e.g. on back), not when it is
+    // gone, so the backdrop clears while the keyboard slides away. Opening needs the keyboard to
+    // have appeared first, otherwise this would close the search before it is shown.
+    val imeTargetBottom = WindowInsets.imeAnimationTarget.getBottom(density)
     var imeWasShown by remember { mutableStateOf(false) }
-    LaunchedEffect(imeVisible, searchOpen) {
+    LaunchedEffect(imeTargetBottom > 0, searchOpen) {
         when {
             !searchOpen -> imeWasShown = false
-            imeVisible -> imeWasShown = true
+            imeTargetBottom > 0 -> imeWasShown = true
             imeWasShown && !launching -> close()
         }
     }
 
+    // Only one app left: open it.
+    LaunchedEffect(results, searchOpen) {
+        val only = results.singleOrNull() ?: return@LaunchedEffect
+        if (!searchOpen || query.isBlank()) return@LaunchedEffect
+        delay(AUTO_LAUNCH_DELAY_MS)
+        launchApp(only)
+    }
+
+    // Back without a keyboard on screen (with one, the keyboard hides first; see above).
     BackHandler(enabled = searchOpen) { close() }
     BackHandler(enabled = !searchOpen) { /* Home has nowhere to go back to. */ }
 
@@ -180,10 +204,11 @@ fun LauncherScreen(
             },
         )
 
-        AnimatedVisibility(visible = searchOpen, enter = fadeIn(tween(150)), exit = fadeOut(tween(120))) {
+        AnimatedVisibility(visible = searchOpen, enter = fadeIn(tween(150)), exit = fadeOut(tween(200))) {
             SearchContent(
                 query = query,
                 results = results,
+                loadIcon = vm::icon,
                 onQueryChange = vm::setQuery,
                 onLaunch = ::launchApp,
                 onAppInfo = vm::openAppInfo,
@@ -207,61 +232,62 @@ private fun HomeContent(
             delay(60_000L - (System.currentTimeMillis() % 60_000L))
         }
     }
-    val is24h = DateFormat.is24HourFormat(context)
     val locale = Locale.getDefault()
-    val timeText = now.format(DateTimeFormatter.ofPattern(if (is24h) "HH:mm" else "h:mm", locale))
-    val dateText = now.format(
-        DateTimeFormatter.ofPattern(DateFormat.getBestDateTimePattern(locale, "EEEEdMMMM"), locale)
+    val timeText = now.format(
+        DateTimeFormatter.ofPattern(if (DateFormat.is24HourFormat(context)) "HH:mm" else "h:mm", locale)
     )
+    val dateText = now.format(
+        DateTimeFormatter.ofPattern(DateFormat.getBestDateTimePattern(locale, "EEEdMMM"), locale)
+    )
+    val infoLine = listOfNotNull(
+        dateText,
+        weather?.let { "${it.temperature}${it.unit}" },
+        weather?.description?.ifEmpty { null },
+    ).joinToString("  ·  ")
+
+    val type = MaterialTheme.typography
+    val onWallpaper = Color.White
 
     Column(
         modifier
             .fillMaxSize()
-            .systemBarsPadding()
-            .padding(horizontal = 32.dp),
+            .navigationBarsPadding()
+            .padding(horizontal = 24.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Spacer(Modifier.height(72.dp))
-        Text(timeText, style = baseText.copy(fontSize = 84.sp, fontWeight = FontWeight.Thin, letterSpacing = (-2).sp))
-        Text(dateText, style = baseText.copy(fontSize = 20.sp, fontWeight = FontWeight.Light))
-        Spacer(Modifier.height(6.dp))
-        when {
-            weather != null -> Text(
-                listOfNotNull("${weather.temperature}${weather.unit}", weather.description.ifEmpty { null }, weather.place)
-                    .joinToString("  ·  "),
-                style = baseText.copy(fontSize = 18.sp, fontWeight = FontWeight.Light, color = Color.White.copy(alpha = 0.85f)),
-            )
-            !hasLocationPermission -> Text(
+        Spacer(Modifier.weight(1f))
+        Text(
+            timeText,
+            style = type.displayLarge.copy(fontWeight = FontWeight.Light, shadow = wallpaperShadow),
+            color = onWallpaper,
+        )
+        Text(
+            infoLine,
+            style = type.titleMedium.copy(shadow = wallpaperShadow),
+            color = onWallpaper.copy(alpha = 0.9f),
+            textAlign = TextAlign.Center,
+        )
+        if (weather == null && !hasLocationPermission) {
+            Text(
                 "tap to show weather",
-                style = baseText.copy(fontSize = 16.sp, color = Color.White.copy(alpha = 0.6f)),
-                modifier = Modifier.clickable(
-                    interactionSource = remember { MutableInteractionSource() },
-                    indication = null,
-                    onClick = onRequestLocation,
-                ),
+                style = type.labelLarge.copy(shadow = wallpaperShadow),
+                color = onWallpaper.copy(alpha = 0.7f),
+                modifier = Modifier
+                    .padding(top = 4.dp)
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        onClick = onRequestLocation,
+                    ),
             )
         }
-
-        Spacer(Modifier.weight(1f))
-
-        val pulse by rememberInfiniteTransition(label = "hint").animateFloat(
-            initialValue = 0.45f,
-            targetValue = 0.85f,
-            animationSpec = infiniteRepeatable(tween(1800), RepeatMode.Reverse),
-            label = "hintAlpha",
-        )
-        Text(
-            "⌃",
-            textAlign = TextAlign.Center,
-            style = baseText.copy(fontSize = 18.sp, color = Color.White.copy(alpha = pulse)),
-            modifier = Modifier.fillMaxWidth(),
-        )
+        Spacer(Modifier.height(40.dp))
         Text(
             stringResource(R.string.swipe_hint),
-            textAlign = TextAlign.Center,
-            style = baseText.copy(fontSize = 15.sp, letterSpacing = 0.5.sp, color = Color.White.copy(alpha = pulse)),
-            modifier = Modifier.fillMaxWidth(),
+            style = type.labelLarge.copy(shadow = wallpaperShadow),
+            color = onWallpaper.copy(alpha = 0.7f),
         )
-        Spacer(Modifier.height(28.dp))
+        Spacer(Modifier.height(24.dp))
     }
 }
 
@@ -270,23 +296,42 @@ private fun HomeContent(
 private fun SearchContent(
     query: String,
     results: List<AppEntry>,
+    loadIcon: suspend (AppEntry, Int) -> ImageBitmap?,
     onQueryChange: (String) -> Unit,
     onLaunch: (AppEntry) -> Unit,
     onAppInfo: (AppEntry) -> Unit,
     onDismiss: () -> Unit,
 ) {
     val focus = remember { FocusRequester() }
-    LaunchedEffect(Unit) { focus.requestFocus() }
+    val keyboard = LocalSoftwareKeyboardController.current
+    LaunchedEffect(Unit) {
+        focus.requestFocus()
+        keyboard?.show()
+    }
+    val dismissDistance = with(LocalDensity.current) { 56.dp.toPx() }
+    val colors = MaterialTheme.colorScheme
 
     Column(
         Modifier
             .fillMaxSize()
             .statusBarsPadding()
             .navigationBarsPadding()
-            .imePadding(),
+            .imePadding()
+            // Swipe down anywhere closes the search. Taps still reach the results.
+            .pointerInput(Unit) {
+                var dragged = 0f
+                detectVerticalDragGestures(onDragStart = { dragged = 0f }) { change, dy ->
+                    dragged += dy
+                    if (dragged > dismissDistance) {
+                        change.consume()
+                        dragged = Float.NEGATIVE_INFINITY
+                        onDismiss()
+                    }
+                }
+            },
     ) {
-        // Tapping anywhere above the results dismisses the search.
-        Box(
+        // Tapping the empty space above the results dismisses the search.
+        Column(
             Modifier
                 .weight(1f)
                 .fillMaxWidth()
@@ -294,66 +339,133 @@ private fun SearchContent(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null,
                     onClick = onDismiss,
-                ),
-            contentAlignment = Alignment.BottomStart,
+                )
+                .padding(horizontal = 12.dp),
+            verticalArrangement = Arrangement.Bottom,
+            horizontalAlignment = Alignment.End,
         ) {
             if (query.isNotBlank() && results.isEmpty()) {
                 Text(
                     stringResource(R.string.no_match),
-                    style = baseText.copy(fontSize = 18.sp, color = Color.White.copy(alpha = 0.5f)),
-                    modifier = Modifier.padding(horizontal = 32.dp, vertical = 16.dp),
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = colors.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
                 )
             }
-            // Best match sits right above the search bar, closest to your thumb.
-            LazyColumn(reverseLayout = true, verticalArrangement = Arrangement.Bottom) {
-                items(results, key = { "${it.component.flattenToString()}#${it.user.hashCode()}" }) { app ->
-                    Text(
-                        app.label,
-                        style = baseText.copy(fontSize = 26.sp, fontWeight = FontWeight.Light),
-                        maxLines = 1,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .combinedClickable(
-                                onClick = { onLaunch(app) },
-                                onLongClick = { onAppInfo(app) },
-                            )
-                            .padding(horizontal = 32.dp, vertical = 12.dp),
-                    )
-                }
+            // Best match at the bottom, right above the search bar, closest to your thumb.
+            results.asReversed().forEach { app ->
+                AppRow(
+                    app = app,
+                    isDefault = app == results.first(),
+                    loadIcon = loadIcon,
+                    onClick = { onLaunch(app) },
+                    onLongClick = { onAppInfo(app) },
+                )
             }
         }
 
-        BasicTextField(
-            value = query,
-            onValueChange = onQueryChange,
-            singleLine = true,
-            textStyle = TextStyle(color = Color.White, fontSize = 18.sp),
-            cursorBrush = SolidColor(Color.White),
-            keyboardOptions = KeyboardOptions(
-                capitalization = KeyboardCapitalization.None,
-                autoCorrectEnabled = false,
-                imeAction = ImeAction.Go,
-            ),
-            keyboardActions = KeyboardActions(onGo = { results.firstOrNull()?.let(onLaunch) }),
+        SearchField(
+            query = query,
+            onQueryChange = onQueryChange,
+            onGo = { results.firstOrNull()?.let(onLaunch) },
             modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 12.dp)
+                .padding(horizontal = 12.dp, vertical = 8.dp)
                 .focusRequester(focus),
-            decorationBox = { inner ->
-                Box(
-                    Modifier
-                        .background(Color.White.copy(alpha = 0.14f), RoundedCornerShape(28.dp))
-                        .padding(horizontal = 22.dp, vertical = 16.dp),
-                ) {
-                    if (query.isEmpty()) {
-                        Text(
-                            stringResource(R.string.search_placeholder),
-                            style = TextStyle(color = Color.White.copy(alpha = 0.5f), fontSize = 18.sp),
-                        )
-                    }
-                    inner()
-                }
-            },
         )
+    }
+}
+
+/**
+ * One result: label then icon, right-aligned. The top match ([isDefault]) sits on a
+ * tonal pill, showing that Enter opens it.
+ */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun AppRow(
+    app: AppEntry,
+    isDefault: Boolean,
+    loadIcon: suspend (AppEntry, Int) -> ImageBitmap?,
+    onClick: () -> Unit,
+    onLongClick: () -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    val iconPx = with(LocalDensity.current) { 40.dp.roundToPx() }
+    val icon by produceState<ImageBitmap?>(null, app.key) { value = loadIcon(app, iconPx) }
+
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .padding(vertical = 2.dp)
+            .background(if (isDefault) colors.secondaryContainer else Color.Transparent, CircleShape)
+            .combinedClickable(onClick = onClick, onLongClick = onLongClick)
+            .padding(start = 24.dp, end = 12.dp, top = 8.dp, bottom = 8.dp),
+        horizontalArrangement = Arrangement.End,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            app.label,
+            style = MaterialTheme.typography.titleLarge,
+            color = if (isDefault) colors.onSecondaryContainer else colors.onSurface,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f, fill = false),
+        )
+        Spacer(Modifier.width(16.dp))
+        Box(Modifier.size(40.dp)) {
+            icon?.let { Image(it, contentDescription = null, modifier = Modifier.size(40.dp)) }
+        }
+    }
+}
+
+/** A Material 3 search bar: full-height pill, leading search icon, trailing clear button. */
+@Composable
+private fun SearchField(
+    query: String,
+    onQueryChange: (String) -> Unit,
+    onGo: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = MaterialTheme.colorScheme
+    Surface(
+        shape = CircleShape,
+        color = colors.surfaceContainerHigh,
+        modifier = modifier
+            .fillMaxWidth()
+            .height(56.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(start = 16.dp, end = 4.dp)) {
+            Icon(Icons.Filled.Search, contentDescription = null, tint = colors.onSurfaceVariant)
+            Spacer(Modifier.width(16.dp))
+            Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+                if (query.isEmpty()) {
+                    Text(
+                        stringResource(R.string.search_placeholder),
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = colors.onSurfaceVariant,
+                    )
+                }
+                BasicTextField(
+                    value = query,
+                    onValueChange = onQueryChange,
+                    singleLine = true,
+                    textStyle = MaterialTheme.typography.bodyLarge.merge(TextStyle(color = colors.onSurface)),
+                    cursorBrush = SolidColor(colors.primary),
+                    keyboardOptions = KeyboardOptions(
+                        capitalization = KeyboardCapitalization.None,
+                        autoCorrectEnabled = false,
+                        imeAction = ImeAction.Go,
+                    ),
+                    keyboardActions = KeyboardActions(onGo = { onGo() }),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+            if (query.isNotEmpty()) {
+                IconButton(onClick = { onQueryChange("") }) {
+                    Icon(Icons.Filled.Close, contentDescription = "Clear", tint = colors.onSurfaceVariant)
+                }
+            } else {
+                Spacer(Modifier.width(12.dp))
+            }
+        }
     }
 }

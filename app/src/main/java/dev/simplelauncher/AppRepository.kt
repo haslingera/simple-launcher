@@ -2,19 +2,27 @@ package dev.simplelauncher
 
 import android.content.ComponentName
 import android.content.Context
+import android.content.pm.LauncherActivityInfo
 import android.content.pm.LauncherApps
 import android.os.Handler
 import android.os.Looper
 import android.os.UserHandle
 import android.os.UserManager
+import android.util.LruCache
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.core.graphics.drawable.toBitmap
 import java.text.Normalizer
 import java.util.Locale
 
-data class AppEntry(
+class AppEntry(
     val label: String,
     val component: ComponentName,
     val user: UserHandle,
+    internal val info: LauncherActivityInfo,
 ) {
+    val key: String = "${component.flattenToString()}#${user.hashCode()}"
+
     /** Lowercased, accent-free label used for matching. */
     val searchKey: String = normalize(label)
 }
@@ -30,13 +38,26 @@ class AppRepository(private val context: Context) {
         return userManager.userProfiles
             .flatMap { user -> launcherApps.getActivityList(null, user).map { it to user } }
             .filter { (info, _) -> info.applicationInfo.packageName != self }
-            .map { (info, user) -> AppEntry(info.label.toString(), info.componentName, user) }
+            .map { (info, user) -> AppEntry(info.label.toString(), info.componentName, user, info) }
             .sortedBy { it.searchKey }
     }
 
-    fun launch(app: AppEntry) {
-        launcherApps.startMainActivity(app.component, app.user, null, null)
+    private val icons = LruCache<String, ImageBitmap>(64)
+
+    /** The app's icon (with work-profile badge), loaded off the main thread and cached. */
+    fun icon(app: AppEntry, sizePx: Int): ImageBitmap? {
+        icons.get(app.key)?.let { return it }
+        val density = context.resources.displayMetrics.densityDpi
+        val bitmap = runCatching {
+            app.info.getBadgedIcon(density).toBitmap(sizePx, sizePx).asImageBitmap()
+        }.getOrNull() ?: return null
+        icons.put(app.key, bitmap)
+        return bitmap
     }
+
+    fun launch(app: AppEntry): Boolean = runCatching {
+        launcherApps.startMainActivity(app.component, app.user, null, null)
+    }.isSuccess
 
     fun openAppInfo(app: AppEntry) {
         launcherApps.startAppDetailsActivity(app.component, app.user, null, null)
