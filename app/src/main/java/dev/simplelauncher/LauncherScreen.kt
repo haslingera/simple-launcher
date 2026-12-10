@@ -96,7 +96,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.foundation.focusable
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.graphics.Color
@@ -292,10 +291,6 @@ fun LauncherScreen(
     // Whether our search field has focus.
     var fieldFocused by remember { mutableStateOf(false) }
     val fieldFocus = remember { FocusRequester() }
-    // Where focus goes when the search closes. With nothing focused, Android hands focus back
-    // to the first focusable thing (our field), which brought the keyboard (and the search)
-    // back up by itself.
-    val parkedFocus = remember { FocusRequester() }
     // True from leaving the home screen until it is back and settled: keyboard reports in
     // between belong to other apps.
     var away by remember { mutableStateOf(false) }
@@ -391,7 +386,7 @@ fun LauncherScreen(
             // we hand it back, and acting on that hid a keyboard that was there.
             delay(150)
             if (searchOpen && !imeVisible(view)) {
-                parkedFocus.requestFocus()
+                focusManager.clearFocus(force = true)
                 fieldFocus.requestFocus()
                 keyboard?.show()
             }
@@ -413,8 +408,8 @@ fun LauncherScreen(
             val v = if (fullRaiseNow > 0f) -velocity / fullRaiseNow else 0f
             pos.animateTo(0f, BarSpring, initialVelocity = if (pos.isRunning) pos.velocity else v)
             imeDriver?.finish(false)
-            // The keyboard is already hidden: moving the focus away now moves nothing.
-            parkedFocus.requestFocus()
+            // The keyboard is already hidden: dropping the focus now moves nothing.
+            focusManager.clearFocus(force = true)
         }
     }
 
@@ -455,7 +450,7 @@ fun LauncherScreen(
             // Leaving: drop the field's focus right away, so coming back never brings the
             // keyboard (and with it the search) up on its own.
             away = true
-            parkedFocus.requestFocus()
+            focusManager.clearFocus(force = true)
             dragging = false
             dragPull = 0f
             pullAnim.snapTo(0f)
@@ -639,8 +634,6 @@ fun LauncherScreen(
                 }
             },
     ) {
-        // Holds the focus while the search is closed (see parkedFocus).
-        Box(Modifier.size(0.dp).focusRequester(parkedFocus).focusable())
         // Searching: today's screen time, centred in the space above the results.
         screenTime?.let { ms ->
             Box(
