@@ -600,6 +600,17 @@ fun LauncherScreen(
         // the keyboard. Tapping it, or swiping up, opens the search.
         val liveIme = WindowInsets.ime.getBottom(density).toFloat()
         val imeShowing = liveIme > 0f
+        // The keyboard's height once it has been at rest for a moment. Reopening the search
+        // while the keyboard was still going down, the keyboard briefly reported a taller height
+        // than it showed (its other layout), which lifted the bar too high for a few frames and
+        // then dropped it. The bar never rides higher than this.
+        var restingKeyboard by remember { mutableFloatStateOf(0f) }
+        LaunchedEffect(liveIme, imeTargetBottom) {
+            if (liveIme > 0f && kotlin.math.abs(liveIme - imeTargetBottom) < 2f) {
+                delay(250)
+                restingKeyboard = liveIme
+            }
+        }
         val p = progress.value.coerceIn(0f, 1f)
         // 4 rows (and the stack) when today's screen time shows above them; without it, the
         // results may use all the space up to the status bar.
@@ -623,7 +634,8 @@ fun LauncherScreen(
                 // the keyboard (the jump).
                 // Only our own keyboard: while closed, a keyboard reported from another app (e.g.
                 // when swiping home from one) must not lift the bar.
-                val lift = if (searchOpen || closingWithKeyboard) liveIme else 0f
+                val ownIme = if (searchOpen || closingWithKeyboard) liveIme else 0f
+                val lift = if (restingKeyboard > 0f) minOf(ownIme, restingKeyboard) else ownIme
                 // The rubber band holds the bar back while pulling up.
                 translationY = -band(pullValue()) - (maxOf(navBarHeight, lift) - navBarHeight)
             },
