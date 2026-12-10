@@ -1,0 +1,14 @@
+<resources>
+    <style name="Theme.SimpleLauncher" parent="android:Theme.Material.NoActionBar">
+        <!-- The system wallpaper is drawn behind this window. -->
+        <item name="android:windowShowWallpaper">true</item>
+        <item name="android:windowBackground">@android:color/transparent</item>
+        <!-- Translucent so the wallpaper behind can be blurred (Android 12+). -->
+        <item name="android:windowIsTranslucent">true</item>
+        <item name="android:windowNoTitle">true</item>
+        <item name="android:windowAnimationStyle">@android:style/Animation</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+        <item name="android:windowLightStatusBar">false</item>
+    </style>
+</resources>

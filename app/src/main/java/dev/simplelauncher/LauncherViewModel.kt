@@ -1,0 +1,70 @@
+package dev.simplelauncher
+
+import android.app.Application
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+class LauncherViewModel(app: Application) : AndroidViewModel(app) {
+
+    private val appRepo = AppRepository(app)
+    private val weatherRepo = WeatherRepository(app)
+
+    private val apps = MutableStateFlow<List<AppEntry>>(emptyList())
+
+    private val _query = MutableStateFlow("")
+    val query: StateFlow<String> = _query.asStateFlow()
+
+    val results: StateFlow<List<AppEntry>> = combine(apps, _query) { list, q -> searchApps(list, q) }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+
+    private val _weather = MutableStateFlow(weatherRepo.cached())
+    val weather: StateFlow<Weather?> = _weather.asStateFlow()
+
+    private var weatherJob: Job? = null
+    private val stopWatching: () -> Unit
+
+    init {
+        reloadApps()
+        stopWatching = appRepo.watch { reloadApps() }
+    }
+
+    fun reloadApps() {
+        viewModelScope.launch {
+            apps.value = withContext(Dispatchers.IO) { appRepo.loadApps() }
+        }
+    }
+
+    fun setQuery(q: String) {
+        _query.value = q
+    }
+
+    fun launch(app: AppEntry) = appRepo.launch(app)
+
+    fun openAppInfo(app: AppEntry) = appRepo.openAppInfo(app)
+
+    /** Refreshes the weather if the cached value is older than 30 minutes (or [force]). */
+    fun refreshWeather(force: Boolean = false) {
+        val age = System.currentTimeMillis() - (_weather.value?.fetchedAt ?: 0)
+        if (!force && age < 30 * 60 * 1000) return
+        if (weatherJob?.isActive == true) return
+        weatherJob = viewModelScope.launch {
+            weatherRepo.fetch()?.let { _weather.value = it }
+        }
+    }
+
+    fun hasLocationPermission() = weatherRepo.hasLocationPermission()
+
+    override fun onCleared() {
+        stopWatching()
+    }
+}
