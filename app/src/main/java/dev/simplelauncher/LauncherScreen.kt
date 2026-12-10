@@ -179,8 +179,8 @@ private const val STACK_ICONS = 2
 private val PileFront = 34.dp
 private const val PILE_SHRINK = 0.78f
 private val PilePeek = 5.dp
-/** Coming out of the search, the cards fade in over this last share of the keyboard's way down. */
-private const val CARDS_FADE_IN = 0.2f
+/** Coming out of the search, the cards fade in over this last share of the keyboard's way down (from halfway). */
+private const val CARDS_FADE_IN = 0.5f
 
 /** Size of a folded icon at stack depth [d] (0 = front). */
 private fun pileSize(d: Float): Dp = PileFront * PILE_SHRINK.pow(d)
