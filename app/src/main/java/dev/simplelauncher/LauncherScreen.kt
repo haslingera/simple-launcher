@@ -98,6 +98,10 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -610,6 +614,23 @@ private fun SearchContent(
                                 ),
                                 blendMode = BlendMode.DstIn,
                             )
+                            // Nothing may show around the bar's rounded ends: cut out the pill
+                            // itself and everything below its middle line.
+                            val barH = 56.dp.toPx() // the M3 search bar input height
+                            val inset = 12.dp.toPx()
+                            drawRect(
+                                color = Color.Black,
+                                topLeft = Offset(0f, size.height - barH / 2f),
+                                size = Size(size.width, barH / 2f),
+                                blendMode = BlendMode.Clear,
+                            )
+                            drawRoundRect(
+                                color = Color.Black,
+                                topLeft = Offset(inset, size.height - barH),
+                                size = Size(size.width - 2 * inset, barH),
+                                cornerRadius = CornerRadius(barH / 2f),
+                                blendMode = BlendMode.Clear,
+                            )
                         },
                 ) {
                     itemsIndexed(results, key = { _, app -> app.key }) { index, app ->
@@ -726,7 +747,7 @@ private fun WebSearchRow(query: String, engine: SearchEngine?, isDefault: Boolea
                 .background(colors.surfaceContainerHigh, CircleShape),
             contentAlignment = Alignment.Center,
         ) {
-            Icon(Icons.Filled.Search, contentDescription = null, tint = colors.onSurface)
+            Icon(painterResource(R.drawable.ic_web), contentDescription = null, tint = colors.onSurface)
         }
         Spacer(Modifier.width(16.dp))
         Text(
