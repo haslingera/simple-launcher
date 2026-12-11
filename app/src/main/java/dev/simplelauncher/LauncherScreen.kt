@@ -1736,6 +1736,9 @@ private const val LEAD_MS = 1_200
 private const val BREATH_MS = 12_000
 /** How long the pause lasts: a little longer than one sec's 10 seconds, so the breath isn't rushed. */
 private const val PAUSE_MS = LEAD_MS + BREATH_MS
+/** The heading fades in over this long, after the pause has covered the search. */
+private const val HEADER_IN_DELAY_MS = 120f
+private const val HEADER_IN_MS = 500f
 /** Once the breath starts, the title and usage step back to this, and come back at the end. */
 private const val HEADER_DIM = 0.35f
 /** The Open button fades from greyed out to its full colour over the pause's last stretch. */
@@ -1793,9 +1796,9 @@ private fun PauseScreen(
                     }
                 },
         ) {
-            // The countdown sits centred in the room the keyboard leaves and follows it down as
-            // it slides away (the search closes under this screen once it's up); then, with
-            // the keyboard gone, the buttons fade in below it.
+            // Laid out for the screen without the keyboard, so nothing moves while it slides away
+            // (the search closes under this screen once it's up): the heading fades in, and the
+            // buttons fade in as the keyboard's last stretch uncovers them.
             val density = LocalDensity.current
             val ime = WindowInsets.ime.getBottom(density)
             val buttonsBlock = with(density) { (ButtonHeight * 2 + 8.dp + edge).roundToPx() }
@@ -1811,11 +1814,12 @@ private fun PauseScreen(
                     modifier = Modifier
                         .fillMaxSize()
                         .padding(start = edge, end = edge)
-                        .padding(bottom = with(density) { maxOf(ime, buttonsBlock).toDp() }),
+                        .padding(bottom = with(density) { buttonsBlock.toDp() }),
                 ) {
-                    // Read once, then out of the way: once the breath starts it steps back, until
-                    // it's over.
-                    val headerAlpha = when {
+                    // Fades in (and settles from a touch smaller) as the pause appears; once the
+                    // breath starts it steps back, until it's over.
+                    val entrance = ((elapsedMs - HEADER_IN_DELAY_MS) / HEADER_IN_MS).coerceIn(0f, 1f).let { 1f - (1f - it) * (1f - it) * (1f - it) }
+                    val headerAlpha = entrance * when {
                         elapsedMs < LEAD_MS -> 1f
                         done -> 1f
                         elapsedMs > PAUSE_MS - OPEN_FADE_MS -> HEADER_DIM + (1f - HEADER_DIM) * ((elapsedMs - (PAUSE_MS - OPEN_FADE_MS)) / OPEN_FADE_MS)
@@ -1824,11 +1828,15 @@ private fun PauseScreen(
                     Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
                     Column(
                         horizontalAlignment = Alignment.CenterHorizontally,
-                        modifier = Modifier.graphicsLayer { alpha = headerAlpha },
+                        modifier = Modifier.graphicsLayer {
+                            alpha = headerAlpha
+                            scaleX = 0.94f + 0.06f * entrance
+                            scaleY = scaleX
+                        },
                     ) {
                         Text(
                             app.label,
-                            style = type.titleMedium,
+                            style = type.titleLarge.copy(fontWeight = FontWeight.Medium),
                             color = colors.onSurface,
                             textAlign = TextAlign.Center,
                         )
@@ -1853,8 +1861,6 @@ private fun PauseScreen(
                     val half = LEAD_MS + BREATH_MS / 2f
                     val flowerAlpha = fade(LEAD_MS.toFloat(), PAUSE_MS.toFloat())
                     val petal = colors.primary.copy(alpha = 0.2f * flowerAlpha)
-                    // While the keyboard is still going down there's less room: the flower shrinks
-                    // to fit (it's drawn to its size).
                     Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
                     Canvas(Modifier.size(FlowerSize)) {
                         // Petals overlap past the centre even fully open: no hole in the middle.
