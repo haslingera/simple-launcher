@@ -1711,6 +1711,7 @@ private fun AppMenuPopup(
 }
 
 private val MenuIconSize = 24.dp
+private val BarLetterSpacing = 0.25.sp
 
 /** Puts a popup at the window's top left, whatever it's anchored to (for a full-screen layer). */
 private object WholeWindow : PopupPositionProvider {
@@ -1906,11 +1907,13 @@ private fun SearchField(
             },
     ) {
         val scheme = MaterialTheme.colorScheme
+        // bodyLarge, a little tighter: its 0.5sp looks looser at 16sp than on the cards' 14sp labels.
+        val barText = MaterialTheme.typography.bodyLarge.copy(letterSpacing = BarLetterSpacing)
         BasicTextField(
             state = text,
             inputTransformation = dropWhileClosed,
             lineLimits = TextFieldLineLimits.SingleLine,
-            textStyle = MaterialTheme.typography.bodyLarge.copy(color = scheme.onSurface),
+            textStyle = barText.copy(color = scheme.onSurface),
             cursorBrush = SolidColor(scheme.primary),
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
             onKeyboardAction = { onGo() },
@@ -1938,7 +1941,7 @@ private fun SearchField(
                         if (text.text.isEmpty()) {
                             Text(
                                 stringResource(R.string.search_placeholder),
-                                style = MaterialTheme.typography.bodyLarge,
+                                style = barText,
                                 color = scheme.onSurfaceVariant,
                                 maxLines = 1,
                             )
