@@ -29,7 +29,6 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.CompositingStrategy
 import android.os.Build
 import android.view.HapticFeedbackConstants
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.ui.platform.LocalView
@@ -80,6 +79,7 @@ import androidx.compose.material3.SearchBarDefaults
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
+import androidx.compose.animation.core.LinearOutSlowInEasing
 import kotlin.math.ceil
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.ui.res.pluralStringResource
@@ -464,11 +464,13 @@ fun LauncherScreen(
                     scope.launch { pauseVeil.snapTo(0f) }
                 }
             }
-            // The pause fades in over the search, keyboard and all. Only once it covers the
-            // screen does the search close under it (the keyboard then slides away over it):
-            // either way, what comes next is home or the app.
+            // One motion: the keyboard starts down at once while the pause fades in quickly over
+            // the search; the pause's own layout follows the keyboard from there. The search
+            // itself (it doesn't follow this keyboard; see above) closes once covered: either
+            // way, what comes next is home or the app.
+            keyboard?.hide()
             scope.launch {
-                pauseVeil.animateTo(1f, tween(PAUSE_FADE_MS, easing = Emphasized))
+                pauseVeil.animateTo(1f, tween(PAUSE_FADE_IN_MS, easing = LinearOutSlowInEasing))
                 if (searchOpen) close(animate = false)
             }
             return
@@ -551,7 +553,8 @@ fun LauncherScreen(
             if (lastLive >= 0f && now > lastNanos && live < lastLive) speed = (live - lastLive) / ((now - lastNanos) / 1e9f)
             lastLive = live
             lastNanos = now
-            if (launching) return@collect
+            // Opening an app, or the pause before one: the keyboard goes, the search stays put.
+            if (launching || pausing != null) return@collect
             if (target > 0f && kotlin.math.abs(live - target) < 2f) settled = live
             if (settled <= 0f || progress.isRunning) return@collect
             val hiding = target <= 0f || live < settled * 0.85f
@@ -1707,6 +1710,10 @@ private const val PAUSE_MS = 10_000
 private val ButtonHeight = 56.dp
 /** How long the pause screen takes to fade in over the search (and out to home). */
 private const val PAUSE_FADE_MS = 250
+/** How long the pause takes to cover the search: quick, while the keyboard is on its way down. */
+private const val PAUSE_FADE_IN_MS = 150
+/** The buttons fade in over this last share of the keyboard's way down. */
+private const val BUTTONS_FADE_SPAN = 0.4f
 
 /**
  * The pause before opening an app the user marked: a countdown, today's use of the app, and
@@ -1755,11 +1762,9 @@ private fun PauseScreen(
             val density = LocalDensity.current
             val ime = WindowInsets.ime.getBottom(density)
             val buttonsBlock = with(density) { (ButtonHeight * 2 + 8.dp + edge).roundToPx() }
-            val buttonsAlpha by animateFloatAsState(
-                targetValue = if (ime == 0) 1f else 0f,
-                animationSpec = tween(PAUSE_FADE_MS),
-                label = "pause buttons",
-            )
+            // The buttons fade in over the keyboard's last stretch, so they arrive with it.
+            val startIme = remember { ime }
+            val buttonsAlpha = if (startIme <= 0) 1f else ((BUTTONS_FADE_SPAN - ime.toFloat() / startIme) / BUTTONS_FADE_SPAN).coerceIn(0f, 1f)
             Box(Modifier.fillMaxSize().statusBarsPadding()) {
                 Column(
                     horizontalAlignment = Alignment.CenterHorizontally,
