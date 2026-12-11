@@ -80,6 +80,20 @@ import androidx.compose.material3.SearchBarDefaults
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
+import androidx.compose.runtime.SideEffect
+import androidx.core.view.WindowCompat
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.window.DialogWindowProvider
+import kotlin.math.ceil
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.foundation.layout.systemBarsPadding
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.Button
+import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.window.Dialog
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -314,6 +328,7 @@ fun LauncherScreen(
     val results by vm.results.collectAsStateWithLifecycle()
     val appTimes by vm.appTimes.collectAsStateWithLifecycle()
     val weather by vm.weather.collectAsStateWithLifecycle()
+    val appOpens by vm.appOpens.collectAsStateWithLifecycle()
     val engine by vm.engine.collectAsStateWithLifecycle()
     val screenTime by vm.screenTime.collectAsStateWithLifecycle()
     var settingsOpen by remember { mutableStateOf(false) }
@@ -434,26 +449,39 @@ fun LauncherScreen(
         if (!vm.searchWeb(chosen, text)) launching = false
     }
 
-    fun launchApp(app: AppEntry) {
-        if (launching) return
+    // An app that pauses before opening: the pause screen is up, with what to open after it.
+    var pausing by remember { mutableStateOf<PauseRequest?>(null) }
+
+    /** Opens [app] (or one of its shortcuts) at once, or after the pause if it has one. */
+    fun launchOrPause(app: AppEntry, go: () -> Boolean) {
+        if (launching || pausing != null) return
+        if (vm.isPaused(app)) {
+            vm.refreshScreenTime()
+            pausing = PauseRequest(app) {
+                launching = true
+                if (!go()) launching = false
+            }
+            // The search goes away under the pause: either way, the next thing is home or the app.
+            close(animate = false)
+            return
+        }
         launching = true
         // On success the search is cleared in onStop, once the app covers the launcher.
-        if (!vm.launch(app)) launching = false
+        if (!go()) launching = false
     }
+
+    fun launchApp(app: AppEntry) = launchOrPause(app) { vm.launch(app) }
 
     val appMenu = remember(vm) {
         AppMenu(
             shortcuts = vm::shortcuts,
             shortcutIcon = vm::shortcutIcon,
-            onShortcut = { shortcut ->
-                if (!launching) {
-                    launching = true
-                    if (!vm.startShortcut(shortcut)) launching = false
-                }
-            },
+            onShortcut = { app, shortcut -> launchOrPause(app) { vm.startShortcut(shortcut) } },
             onAppInfo = vm::openAppInfo,
             canUninstall = vm::canUninstall,
             onUninstall = vm::uninstall,
+            isPaused = vm::isPaused,
+            onTogglePause = vm::togglePause,
         )
     }
 
@@ -872,6 +900,33 @@ fun LauncherScreen(
                 val fade = if (lift <= 0f || fadeSpan <= 0f) 1f else ((fadeSpan - lift) / fadeSpan).coerceIn(0f, 1f)
                 cardsVisible.value * fade
             },
+        )
+    }
+
+    pausing?.let { request ->
+        val pkg = request.app.component.packageName
+        PauseScreen(
+            app = request.app,
+            icon = vm.cachedIcon(request.app),
+            // Null without usage access: then the screen just doesn't say.
+            usage = appTimes?.let { times ->
+                val opens = appOpens?.get(pkg) ?: 0
+                val ms = times[pkg] ?: 0L
+                if (opens == 0) {
+                    stringResource(R.string.pause_not_opened)
+                } else if (ms < 60_000) {
+                    // "0m today" says nothing: under a minute, only how often.
+                    pluralStringResource(R.plurals.pause_opened_today, opens, opens)
+                } else {
+                    stringResource(
+                        R.string.pause_usage,
+                        formatDuration(ms),
+                        pluralStringResource(R.plurals.pause_opened, opens, opens),
+                    )
+                }
+            },
+            onDontOpen = { pausing = null },
+            onOpen = { pausing = null; request.go() },
         )
     }
 
@@ -1616,11 +1671,106 @@ private fun AppRow(
 class AppMenu(
     val shortcuts: suspend (AppEntry) -> List<AppShortcut>,
     val shortcutIcon: suspend (AppShortcut, Int) -> ImageBitmap?,
-    val onShortcut: (AppShortcut) -> Unit,
+    val onShortcut: (AppEntry, AppShortcut) -> Unit,
     val onAppInfo: (AppEntry) -> Unit,
     val canUninstall: (AppEntry) -> Boolean,
     val onUninstall: (AppEntry) -> Unit,
+    val isPaused: (AppEntry) -> Boolean,
+    val onTogglePause: (AppEntry) -> Unit,
 )
+
+/** An app waiting on the pause screen, and what opens it once the user still wants it. */
+private class PauseRequest(val app: AppEntry, val go: () -> Unit)
+
+/** How long the pause lasts (one sec's study used 10 seconds). */
+private const val PAUSE_MS = 10_000
+
+/**
+ * The pause before opening an app the user marked: a countdown, today's use of the app, and
+ * a way out. "Don't open" is the main action throughout; opening waits for the countdown.
+ * Back (or a tap outside, there is none) counts as not opening.
+ */
+@Composable
+private fun PauseScreen(
+    app: AppEntry,
+    icon: ImageBitmap?,
+    usage: String?,
+    onDontOpen: () -> Unit,
+    onOpen: () -> Unit,
+) {
+    val progress = remember { Animatable(0f) }
+    LaunchedEffect(Unit) { progress.animateTo(1f, tween(PAUSE_MS, easing = LinearEasing)) }
+    val done = progress.value >= 1f
+    val secondsLeft = ceil((1f - progress.value) * PAUSE_MS / 1000f).toInt()
+    val colors = MaterialTheme.colorScheme
+    val type = MaterialTheme.typography
+    Dialog(
+        onDismissRequest = onDontOpen,
+        properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
+    ) {
+        // Its own window: the status and navigation bar icons follow the screen's colour here too.
+        val view = LocalView.current
+        val lightBars = colors.surface.luminance() > 0.5f
+        SideEffect {
+            (view.parent as? DialogWindowProvider)?.window?.let { window ->
+                WindowCompat.getInsetsController(window, view).apply {
+                    isAppearanceLightStatusBars = lightBars
+                    isAppearanceLightNavigationBars = lightBars
+                }
+            }
+        }
+        Surface(color = colors.surface, modifier = Modifier.fillMaxSize()) {
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                modifier = Modifier.fillMaxSize().systemBarsPadding().padding(horizontal = 24.dp, vertical = 16.dp),
+            ) {
+                Spacer(Modifier.weight(1f))
+                Box(Modifier.size(64.dp)) {
+                    icon?.let { Image(it, contentDescription = null, modifier = Modifier.size(64.dp)) }
+                }
+                Spacer(Modifier.height(16.dp))
+                Text(
+                    stringResource(R.string.pause_title, app.label),
+                    style = type.headlineSmall,
+                    color = colors.onSurface,
+                    textAlign = TextAlign.Center,
+                )
+                if (usage != null) {
+                    Spacer(Modifier.height(4.dp))
+                    Text(usage, style = type.bodyLarge, color = colors.onSurfaceVariant, textAlign = TextAlign.Center)
+                }
+                Spacer(Modifier.height(40.dp))
+                Box(Modifier.size(144.dp), contentAlignment = Alignment.Center) {
+                    CircularProgressIndicator(
+                        progress = { 1f - progress.value },
+                        modifier = Modifier.fillMaxSize(),
+                        strokeWidth = 6.dp,
+                        trackColor = colors.surfaceContainerHighest,
+                        gapSize = 0.dp,
+                    )
+                    if (done) {
+                        Icon(Icons.Filled.Check, contentDescription = null, tint = colors.onSurfaceVariant, modifier = Modifier.size(48.dp))
+                    } else {
+                        Text("$secondsLeft", style = type.displayMedium, color = colors.onSurface)
+                    }
+                }
+                Spacer(Modifier.weight(1f))
+                Button(onClick = onDontOpen, modifier = Modifier.fillMaxWidth().height(56.dp)) {
+                    Text(stringResource(R.string.pause_dont_open), style = type.titleMedium)
+                }
+                Spacer(Modifier.height(8.dp))
+                FilledTonalButton(onClick = onOpen, enabled = done, modifier = Modifier.fillMaxWidth().height(56.dp)) {
+                    Text(
+                        if (done) stringResource(R.string.pause_open) else stringResource(R.string.pause_open_in, secondsLeft),
+                        style = type.titleMedium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+        }
+    }
+}
 
 /**
  * The long-press menu, as other launchers have it: the app's shortcuts in one group, then App
@@ -1677,7 +1827,7 @@ private fun AppMenuPopup(
                 shortcuts.forEachIndexed { i, shortcut ->
                     val icon by produceState<ImageBitmap?>(null, shortcut.key) { value = menu.shortcutIcon(shortcut, iconPx) }
                     DropdownMenuItem(
-                        onClick = { onDismiss(); menu.onShortcut(shortcut) },
+                        onClick = { onDismiss(); menu.onShortcut(app, shortcut) },
                         text = { Text(shortcut.label, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                         shape = MenuDefaults.itemShape(i, shortcuts.size).shape,
                         leadingIcon = {
@@ -1690,19 +1840,31 @@ private fun AppMenuPopup(
             }
             Spacer(Modifier.height(MenuDefaults.GroupSpacing))
         }
-        val actions = if (canUninstall) 2 else 1
+        val actions = if (canUninstall) 3 else 2
+        val paused = menu.isPaused(app)
         DropdownMenuGroup(shapes = MenuDefaults.groupShape(groups - 1, groups)) {
+            DropdownMenuItem(
+                onClick = { onDismiss(); menu.onTogglePause(app) },
+                text = { Text(stringResource(R.string.pause_before_opening)) },
+                shape = MenuDefaults.itemShape(0, actions).shape,
+                leadingIcon = { Icon(painterResource(R.drawable.ic_hourglass), contentDescription = null, modifier = Modifier.size(24.dp)) },
+                trailingContent = if (paused) {
+                    { Icon(Icons.Filled.Check, contentDescription = null) }
+                } else {
+                    null
+                },
+            )
             DropdownMenuItem(
                 onClick = { onDismiss(); menu.onAppInfo(app) },
                 text = { Text(stringResource(R.string.app_info)) },
-                shape = MenuDefaults.itemShape(0, actions).shape,
+                shape = MenuDefaults.itemShape(1, actions).shape,
                 leadingIcon = { Icon(Icons.Outlined.Info, contentDescription = null) },
             )
             if (canUninstall) {
                 DropdownMenuItem(
                     onClick = { onDismiss(); menu.onUninstall(app) },
                     text = { Text(stringResource(R.string.uninstall)) },
-                    shape = MenuDefaults.itemShape(1, actions).shape,
+                    shape = MenuDefaults.itemShape(2, actions).shape,
                     leadingIcon = { Icon(Icons.Outlined.Delete, contentDescription = null) },
                 )
             }

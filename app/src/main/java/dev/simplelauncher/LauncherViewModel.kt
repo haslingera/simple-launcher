@@ -28,12 +28,31 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
     /** Foreground time today in ms, per package (unused apps left out); null without usage access. */
     val appTimes: StateFlow<Map<String, Long>?> = _appTimes.asStateFlow()
 
+    private val _appOpens = MutableStateFlow<Map<String, Int>?>(null)
+    /** How often each app was opened today, per package; null without usage access. */
+    val appOpens: StateFlow<Map<String, Int>?> = _appOpens.asStateFlow()
+
     fun refreshScreenTime() {
         viewModelScope.launch {
-            val byApp = withContext(Dispatchers.IO) { runCatching { screenTimeRepo.todayByApp() }.getOrNull() }
-            _screenTime.value = byApp?.values?.sum()
-            _appTimes.value = byApp
+            val today = withContext(Dispatchers.IO) { runCatching { screenTimeRepo.today() }.getOrNull() }
+            _screenTime.value = today?.millis?.values?.sum()
+            _appTimes.value = today?.millis
+            _appOpens.value = today?.opens
         }
+    }
+
+    private val pausePrefs = app.getSharedPreferences("launcher", android.content.Context.MODE_PRIVATE)
+    private val _pausedApps = MutableStateFlow(pausePrefs.getStringSet("paused_apps", null)?.toSet() ?: emptySet())
+    /** Packages that wait a moment before opening (see the pause screen). */
+    val pausedApps: StateFlow<Set<String>> = _pausedApps.asStateFlow()
+
+    fun isPaused(app: AppEntry) = app.component.packageName in _pausedApps.value
+
+    fun togglePause(app: AppEntry) {
+        val pkg = app.component.packageName
+        val next = if (pkg in _pausedApps.value) _pausedApps.value - pkg else _pausedApps.value + pkg
+        pausePrefs.edit().putStringSet("paused_apps", next).apply()
+        _pausedApps.value = next
     }
 
     fun openScreenTime() {
