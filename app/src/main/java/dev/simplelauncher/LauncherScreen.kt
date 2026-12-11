@@ -1818,8 +1818,8 @@ private fun PauseScreen(
                     Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
                             Text(
-                                app.label,
-                                style = type.titleLarge.copy(fontWeight = FontWeight.Medium),
+                                stringResource(R.string.pause_title, app.label),
+                                style = type.titleLarge.copy(fontWeight = FontWeight.SemiBold),
                                 color = colors.onSurface,
                                 textAlign = TextAlign.Center,
                             )
