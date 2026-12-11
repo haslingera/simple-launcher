@@ -80,6 +80,9 @@ import androidx.compose.material3.SearchBarDefaults
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.BasicTextField
@@ -237,9 +240,12 @@ private val BarBlock = 80.dp
 /** Once the search is open, the bar is as wide as the result rows. */
 private val OpenInset = 12.dp
 
-/** Bento cards: weather takes this share of the row, screen time the rest. */
+/** Bento cards: weather takes at least this share of the row, more if its label needs it. */
 private val CardHeight = 84.dp
 private const val WEATHER_SHARE = 0.4f
+/** The least the screen time card keeps when weather grows: its value and "Screen time". */
+private val ScreenTimeMinWidth = 150.dp
+private val CardGap = 8.dp
 
 /**
  * How long an animation over [distanceDp] takes after a release at [velocityDpPerMs]: it carries
@@ -935,7 +941,9 @@ private fun BentoCards(
 ) {
     val locale = Locale.getDefault()
     fun Modifier.popIn(@Suppress("UNUSED_PARAMETER") i: Int) = graphicsLayer { alpha = visible() }
-    Row(modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    BoxWithConstraints(modifier.fillMaxWidth()) {
+    val cards = maxWidth - CardGap
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(CardGap)) {
         BentoCard(
             value = weather?.let { "${it.temperature}${it.unit}" } ?: "–",
             label = when {
@@ -946,7 +954,11 @@ private fun BentoCards(
             icon = weatherIcon(weather),
             enabled = enabled,
             onClick = onWeather,
-            modifier = Modifier.weight(WEATHER_SHARE).popIn(0),
+            // As wide as its label needs ("Partly cloudy"), never narrower than its share and
+            // never squeezing screen time below its own.
+            modifier = Modifier
+                .widthIn(min = cards * WEATHER_SHARE, max = maxOf(cards * WEATHER_SHARE, cards - ScreenTimeMinWidth))
+                .popIn(0),
         )
         BentoCard(
             value = screenTime?.let(::formatDuration) ?: "–",
@@ -954,8 +966,9 @@ private fun BentoCards(
             icon = R.drawable.ic_hourglass,
             enabled = enabled,
             onClick = onScreenTime,
-            modifier = Modifier.weight(1f - WEATHER_SHARE).popIn(1),
+            modifier = Modifier.weight(1f).popIn(1),
         )
+    }
     }
 }
 
@@ -972,7 +985,7 @@ private fun BentoCard(value: String, label: String, icon: Int, enabled: Boolean,
     ) {
         Column(
             // A little more room below: the big value on top already carries extra line height.
-            Modifier.fillMaxSize().padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 16.dp),
+            Modifier.fillMaxHeight().padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 16.dp),
             verticalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterVertically),
         ) {
             Text(

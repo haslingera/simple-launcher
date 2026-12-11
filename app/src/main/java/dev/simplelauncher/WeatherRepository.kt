@@ -211,7 +211,7 @@ class WeatherRepository(private val context: Context) {
         3 -> "overcast"
         45, 48 -> "foggy"
         51, 53, 55 -> "drizzle"
-        56, 57 -> "freezing drizzle"
+        56, 57 -> "icy drizzle"
         61 -> "light rain"
         63 -> "rain"
         65 -> "heavy rain"
@@ -224,7 +224,7 @@ class WeatherRepository(private val context: Context) {
         82 -> "heavy showers"
         85, 86 -> "snow showers"
         95 -> "thunderstorm"
-        96, 99 -> "thunderstorm with hail"
+        96, 99 -> "hailstorm"
         else -> ""
     }
 }
