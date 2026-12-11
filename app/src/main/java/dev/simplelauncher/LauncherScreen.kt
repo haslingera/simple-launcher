@@ -1704,6 +1704,7 @@ private class PauseRequest(val app: AppEntry, val go: () -> Unit)
 
 /** How long the pause lasts (one sec's study used 10 seconds). */
 private const val PAUSE_MS = 10_000
+private val ButtonHeight = 56.dp
 /** How long the pause screen takes to fade in over the search (and out to home). */
 private const val PAUSE_FADE_MS = 250
 
@@ -1748,57 +1749,76 @@ private fun PauseScreen(
                     }
                 },
         ) {
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                // As on the home screen: the side margin is the gap from the buttons to the bottom
-                // of the screen (navigation bar included), so they sit evenly in the corner.
-                modifier = Modifier
-                    .fillMaxSize()
-                    .statusBarsPadding()
-                    .padding(top = BarGap, start = edge, end = edge, bottom = edge),
-            ) {
-                Spacer(Modifier.weight(1f))
-                Box(Modifier.size(64.dp)) {
-                    icon?.let { Image(it, contentDescription = null, modifier = Modifier.size(64.dp)) }
-                }
-                Spacer(Modifier.height(16.dp))
-                Text(
-                    stringResource(R.string.pause_title, app.label),
-                    style = type.headlineSmall,
-                    color = colors.onSurface,
-                    textAlign = TextAlign.Center,
-                )
-                if (usage != null) {
-                    Spacer(Modifier.height(4.dp))
-                    Text(usage, style = type.bodyLarge, color = colors.onSurfaceVariant, textAlign = TextAlign.Center)
-                }
-                Spacer(Modifier.height(40.dp))
-                Box(Modifier.size(144.dp), contentAlignment = Alignment.Center) {
-                    CircularProgressIndicator(
-                        progress = { 1f - progress.value },
-                        modifier = Modifier.fillMaxSize(),
-                        strokeWidth = 6.dp,
-                        trackColor = colors.surfaceContainerHighest,
-                        gapSize = 0.dp,
+            // The countdown sits centred in the room the keyboard leaves and follows it down as
+            // it slides away (the search closes under this screen once it's up); then, with
+            // the keyboard gone, the buttons fade in below it.
+            val density = LocalDensity.current
+            val ime = WindowInsets.ime.getBottom(density)
+            val buttonsBlock = with(density) { (ButtonHeight * 2 + 8.dp + edge).roundToPx() }
+            val buttonsAlpha by animateFloatAsState(
+                targetValue = if (ime == 0) 1f else 0f,
+                animationSpec = tween(PAUSE_FADE_MS),
+                label = "pause buttons",
+            )
+            Box(Modifier.fillMaxSize().statusBarsPadding()) {
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(top = BarGap, start = edge, end = edge)
+                        .padding(bottom = with(density) { maxOf(ime, buttonsBlock).toDp() }),
+                ) {
+                    Box(Modifier.size(64.dp)) {
+                        icon?.let { Image(it, contentDescription = null, modifier = Modifier.size(64.dp)) }
+                    }
+                    Spacer(Modifier.height(16.dp))
+                    Text(
+                        stringResource(R.string.pause_title, app.label),
+                        style = type.headlineSmall,
+                        color = colors.onSurface,
+                        textAlign = TextAlign.Center,
                     )
-                    if (done) {
-                        Icon(Icons.Filled.Check, contentDescription = null, tint = colors.onSurfaceVariant, modifier = Modifier.size(48.dp))
-                    } else {
-                        Text("$secondsLeft", style = type.displayMedium, color = colors.onSurface)
+                    if (usage != null) {
+                        Spacer(Modifier.height(4.dp))
+                        Text(usage, style = type.bodyLarge, color = colors.onSurfaceVariant, textAlign = TextAlign.Center)
+                    }
+                    Spacer(Modifier.height(40.dp))
+                    Box(Modifier.size(144.dp), contentAlignment = Alignment.Center) {
+                        CircularProgressIndicator(
+                            progress = { 1f - progress.value },
+                            modifier = Modifier.fillMaxSize(),
+                            strokeWidth = 6.dp,
+                            trackColor = colors.surfaceContainerHighest,
+                            gapSize = 0.dp,
+                        )
+                        if (done) {
+                            Icon(Icons.Filled.Check, contentDescription = null, tint = colors.onSurfaceVariant, modifier = Modifier.size(48.dp))
+                        } else {
+                            Text("$secondsLeft", style = type.displayMedium, color = colors.onSurface)
+                        }
                     }
                 }
-                Spacer(Modifier.weight(1f))
-                Button(onClick = onDontOpen, modifier = Modifier.fillMaxWidth().height(56.dp)) {
-                    Text(stringResource(R.string.pause_dont_open), style = type.titleMedium)
-                }
-                Spacer(Modifier.height(8.dp))
-                FilledTonalButton(onClick = onOpen, enabled = done, modifier = Modifier.fillMaxWidth().height(56.dp)) {
-                    Text(
-                        if (done) stringResource(R.string.pause_open) else stringResource(R.string.pause_open_in, secondsLeft),
-                        style = type.titleMedium,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
+                // As on the home screen: the side margin is the gap from the buttons to the
+                // bottom of the screen (navigation bar included), so they sit evenly in the corner.
+                Column(
+                    Modifier
+                        .align(Alignment.BottomCenter)
+                        .padding(start = edge, end = edge, bottom = edge)
+                        .graphicsLayer { alpha = buttonsAlpha },
+                ) {
+                    Button(onClick = onDontOpen, modifier = Modifier.fillMaxWidth().height(ButtonHeight)) {
+                        Text(stringResource(R.string.pause_dont_open), style = type.titleMedium)
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    FilledTonalButton(onClick = onOpen, enabled = done, modifier = Modifier.fillMaxWidth().height(ButtonHeight)) {
+                        Text(
+                            if (done) stringResource(R.string.pause_open) else stringResource(R.string.pause_open_in, secondsLeft),
+                            style = type.titleMedium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
                 }
             }
         }
