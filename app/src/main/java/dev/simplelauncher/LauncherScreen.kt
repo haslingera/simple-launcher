@@ -1740,11 +1740,9 @@ private const val HEADER_DIM = 0.35f
 /** The Open button fades from greyed out to its full colour over the pause's last stretch. */
 private const val OPEN_FADE_MS = 500f
 private val ButtonHeight = 56.dp
-private val FlowerSize = 168.dp
-/** From the status bar to the question. */
-private val HeaderTop = 40.dp
-/** From the breathing words down to the buttons. */
-private val WordsAboveButtons = 48.dp
+private val FlowerSize = 216.dp
+/** Between the flower and the texts above and below it. */
+private val FlowerGap = 20.dp
 private val WordsHeight = 40.dp
 /** The flower and its words fade in and out over this long. */
 private const val BREATH_FADE_MS = 600f
@@ -1807,14 +1805,15 @@ private fun PauseScreen(
             val startIme = remember { ime }
             val buttonsAlpha = if (startIme <= 0) 1f else ((BUTTONS_FADE_SPAN - ime.toFloat() / startIme) / BUTTONS_FADE_SPAN).coerceIn(0f, 1f)
             Box(Modifier.fillMaxSize().statusBarsPadding()) {
-                // The question near the top, the breathing words above the buttons, and the
-                // flower centred between them.
+                // The question, the flower and the breathing words, close together and centred as
+                // one between the top of the screen and the buttons.
                 Column(
                     horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center,
                     modifier = Modifier
                         .fillMaxSize()
-                        .padding(top = HeaderTop, start = edge, end = edge)
-                        .padding(bottom = with(density) { maxOf(ime, buttonsBlock).toDp() } + WordsAboveButtons),
+                        .padding(top = BarGap, start = edge, end = edge)
+                        .padding(bottom = with(density) { maxOf(ime, buttonsBlock).toDp() }),
                 ) {
                     // Read once, then out of the way: once the breath starts it steps back, until
                     // it's over.
@@ -1830,13 +1829,13 @@ private fun PauseScreen(
                     ) {
                         Text(
                             stringResource(R.string.pause_title, app.label),
-                            style = type.titleLarge,
+                            style = type.titleMedium,
                             color = colors.onSurface,
                             textAlign = TextAlign.Center,
                         )
                         if (usage != null) {
                             Spacer(Modifier.height(4.dp))
-                            Text(usage, style = type.bodyMedium, color = colors.onSurfaceVariant, textAlign = TextAlign.Center)
+                            Text(usage, style = type.bodySmall, color = colors.onSurfaceVariant, textAlign = TextAlign.Center)
                         }
                     }
                     // After a moment to take it in, one slow breath, 6 s in and 6 s out, as one fluid
@@ -1854,28 +1853,28 @@ private fun PauseScreen(
                     val half = LEAD_MS + BREATH_MS / 2f
                     val flowerAlpha = fade(LEAD_MS.toFloat(), PAUSE_MS.toFloat())
                     val petal = colors.primary.copy(alpha = 0.2f * flowerAlpha)
-                    Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-                    Canvas(Modifier.size(FlowerSize)) {
+                    Canvas(Modifier.padding(vertical = FlowerGap).size(FlowerSize)) {
                         // Petals overlap past the centre even fully open: no hole in the middle.
-                        val distance = (40f * open).dp.toPx()
-                        val radius = ((24f + 20f * open) * grow).dp.toPx()
+                        // Drawn for 168dp at full bloom, scaled to the flower's size.
+                        val k = size.minDimension / 168.dp.toPx()
+                        val distance = (40f * open).dp.toPx() * k
+                        val radius = ((24f + 20f * open) * grow).dp.toPx() * k
                         repeat(6) { i ->
                             val angle = i * PI.toFloat() / 3f + spin
                             drawCircle(petal, radius, center + Offset(distance * cos(angle), distance * sin(angle)))
                         }
                     }
-                    }
                     // The breath leads: the largest text on the screen.
                     Box(Modifier.height(WordsHeight), contentAlignment = Alignment.Center) {
                         Text(
                             stringResource(R.string.pause_breathe_in),
-                            style = type.headlineSmall,
+                            style = type.titleLarge,
                             color = colors.onSurface,
                             modifier = Modifier.graphicsLayer { alpha = fade(LEAD_MS.toFloat(), half) },
                         )
                         Text(
                             stringResource(R.string.pause_breathe_out),
-                            style = type.headlineSmall,
+                            style = type.titleLarge,
                             color = colors.onSurface,
                             modifier = Modifier.graphicsLayer { alpha = fade(half, PAUSE_MS.toFloat()) },
                         )
