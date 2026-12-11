@@ -80,10 +80,6 @@ import androidx.compose.material3.SearchBarDefaults
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
-import androidx.compose.runtime.SideEffect
-import androidx.core.view.WindowCompat
-import androidx.compose.ui.graphics.luminance
-import androidx.compose.ui.window.DialogWindowProvider
 import kotlin.math.ceil
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.ui.res.pluralStringResource
@@ -91,8 +87,6 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Button
-import androidx.compose.ui.window.DialogProperties
-import androidx.compose.ui.window.Dialog
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -351,9 +345,13 @@ fun LauncherScreen(
     // once an engine is picked (first web search).
     var pickerFor by remember { mutableStateOf<String?>(null) }
 
+    // The pause screen's opacity: it fades in over whatever is on screen (usually the search).
+    val pauseVeil = remember { Animatable(0f) }
+
     val currentProgressCallback by rememberUpdatedState(onBackdropProgress)
     LaunchedEffect(Unit) {
-        snapshotFlow { progress.value.coerceIn(0f, 1f) }.collect { currentProgressCallback(it) }
+        // The pause screen is a solid surface too: the bar icons follow it like the search's.
+        snapshotFlow { maxOf(progress.value, pauseVeil.value).coerceIn(0f, 1f) }.collect { currentProgressCallback(it) }
     }
 
     // Screen time keeps counting while the launcher is visible.
@@ -458,10 +456,21 @@ fun LauncherScreen(
             vm.refreshScreenTime()
             pausing = PauseRequest(app) {
                 launching = true
-                if (!go()) launching = false
+                // Launched, the pause stays up until the app covers it (cleared on leaving);
+                // otherwise it goes now.
+                if (!go()) {
+                    launching = false
+                    pausing = null
+                    scope.launch { pauseVeil.snapTo(0f) }
+                }
             }
-            // The search goes away under the pause: either way, the next thing is home or the app.
-            close(animate = false)
+            // The pause fades in over the search, keyboard and all. Only once it covers the
+            // screen does the search close under it (the keyboard then slides away over it):
+            // either way, what comes next is home or the app.
+            scope.launch {
+                pauseVeil.animateTo(1f, tween(PAUSE_FADE_MS, easing = Emphasized))
+                if (searchOpen) close(animate = false)
+            }
             return
         }
         launching = true
@@ -497,6 +506,8 @@ fun LauncherScreen(
             pullAnim.snapTo(0f)
             armed = false
             forecastOpen = false
+            pausing = null
+            pauseVeil.snapTo(0f)
         }
     }
 
@@ -902,9 +913,19 @@ fun LauncherScreen(
         )
     }
 
+    fun dontOpen() {
+        if (pausing == null) return
+        scope.launch {
+            pauseVeil.animateTo(0f, tween(PAUSE_FADE_MS, easing = Emphasized))
+            pausing = null
+        }
+    }
+    BackHandler(enabled = pausing != null) { dontOpen() }
+
     pausing?.let { request ->
         val pkg = request.app.component.packageName
         PauseScreen(
+            veil = { pauseVeil.value },
             app = request.app,
             icon = vm.cachedIcon(request.app),
             // Null without usage access: then the screen just doesn't say.
@@ -924,8 +945,8 @@ fun LauncherScreen(
                     )
                 }
             },
-            onDontOpen = { pausing = null },
-            onOpen = { pausing = null; request.go() },
+            onDontOpen = ::dontOpen,
+            onOpen = request.go,
         )
     }
 
@@ -1683,6 +1704,8 @@ private class PauseRequest(val app: AppEntry, val go: () -> Unit)
 
 /** How long the pause lasts (one sec's study used 10 seconds). */
 private const val PAUSE_MS = 10_000
+/** How long the pause screen takes to fade in over the search (and out to home). */
+private const val PAUSE_FADE_MS = 250
 
 /**
  * The pause before opening an app the user marked: a countdown, today's use of the app, and
@@ -1691,6 +1714,7 @@ private const val PAUSE_MS = 10_000
  */
 @Composable
 private fun PauseScreen(
+    veil: () -> Float,
     app: AppEntry,
     icon: ImageBitmap?,
     usage: String?,
@@ -1703,23 +1727,27 @@ private fun PauseScreen(
     val secondsLeft = ceil((1f - progress.value) * PAUSE_MS / 1000f).toInt()
     val colors = MaterialTheme.colorScheme
     val type = MaterialTheme.typography
-    Dialog(
-        onDismissRequest = onDontOpen,
-        properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
-    ) {
-        // Its own window: the status and navigation bar icons follow the screen's colour here too.
-        val view = LocalView.current
-        val lightBars = colors.surface.luminance() > 0.5f
-        SideEffect {
-            (view.parent as? DialogWindowProvider)?.window?.let { window ->
-                WindowCompat.getInsetsController(window, view).apply {
-                    isAppearanceLightStatusBars = lightBars
-                    isAppearanceLightNavigationBars = lightBars
-                }
-            }
-        }
+    // A layer in the launcher's own window (not a dialog, whose window would pop in on top):
+    // it fades in over the search, and nothing under it takes a touch.
+    run {
         val edge = BarGap + with(LocalDensity.current) { WindowInsets.navigationBars.getBottom(this).toDp() }
-        Surface(color = colors.surface, modifier = Modifier.fillMaxSize()) {
+        Surface(
+            color = colors.surface,
+            modifier = Modifier
+                .fillMaxSize()
+                .graphicsLayer { alpha = veil() }
+                .pointerInput(Unit) {
+                    awaitEachGesture {
+                        // After the buttons (children see a touch first): everything else stops here.
+                        awaitFirstDown(requireUnconsumed = false).consume()
+                        while (true) {
+                            val event = awaitPointerEvent()
+                            event.changes.forEach { it.consume() }
+                            if (event.changes.none { it.pressed }) break
+                        }
+                    }
+                },
+        ) {
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 // As on the home screen: the side margin is the gap from the buttons to the bottom
