@@ -3,7 +3,10 @@ package dev.simplelauncher
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.MenuDefaults
+import androidx.compose.material3.DropdownMenuGroup
+import androidx.compose.material3.DropdownMenuPopup
 import androidx.compose.ui.window.PopupProperties
 import android.text.format.DateFormat
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -131,7 +134,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.ui.unit.Dp
 import androidx.compose.foundation.gestures.Orientation
@@ -1595,9 +1597,11 @@ class AppMenu(
 )
 
 /**
- * The long-press menu, as other launchers have it: the app's shortcuts, then App info and
- * Uninstall (not for system apps). It opens at the row's icon.
+ * The long-press menu, as other launchers have it: the app's shortcuts in one group, then App
+ * info and Uninstall (not for system apps) in another. Material 3's expressive menu, unstyled.
+ * It opens at the row's icon.
  */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun AppMenuPopup(
     app: AppEntry,
@@ -1607,37 +1611,49 @@ private fun AppMenuPopup(
     onDismiss: () -> Unit,
 ) {
     val iconPx = with(LocalDensity.current) { MenuIconSize.roundToPx() }
-    DropdownMenu(
+    val canUninstall = menu.canUninstall(app)
+    val groups = if (shortcuts.isEmpty()) 1 else 2
+    DropdownMenuPopup(
         expanded = expanded,
         onDismissRequest = onDismiss,
         // Not focusable: taking the focus from the search field would drop the keyboard, and
         // with it the whole search. A tap outside still closes the menu.
         properties = PopupProperties(focusable = false),
     ) {
-        shortcuts.forEach { shortcut ->
-            val icon by produceState<ImageBitmap?>(null, shortcut.key) { value = menu.shortcutIcon(shortcut, iconPx) }
-            DropdownMenuItem(
-                text = { Text(shortcut.label, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                leadingIcon = {
-                    Box(Modifier.size(MenuIconSize)) {
-                        icon?.let { Image(it, contentDescription = null, modifier = Modifier.size(MenuIconSize)) }
-                    }
-                },
-                onClick = { onDismiss(); menu.onShortcut(shortcut) },
-            )
+        if (shortcuts.isNotEmpty()) {
+            DropdownMenuGroup(shapes = MenuDefaults.groupShape(0, groups)) {
+                shortcuts.forEachIndexed { i, shortcut ->
+                    val icon by produceState<ImageBitmap?>(null, shortcut.key) { value = menu.shortcutIcon(shortcut, iconPx) }
+                    DropdownMenuItem(
+                        onClick = { onDismiss(); menu.onShortcut(shortcut) },
+                        text = { Text(shortcut.label, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                        shape = MenuDefaults.itemShape(i, shortcuts.size).shape,
+                        leadingIcon = {
+                            Box(Modifier.size(MenuIconSize)) {
+                                icon?.let { Image(it, contentDescription = null, modifier = Modifier.size(MenuIconSize)) }
+                            }
+                        },
+                    )
+                }
+            }
+            Spacer(Modifier.height(MenuDefaults.GroupSpacing))
         }
-        if (shortcuts.isNotEmpty()) HorizontalDivider()
-        DropdownMenuItem(
-            text = { Text(stringResource(R.string.app_info)) },
-            leadingIcon = { Icon(Icons.Outlined.Info, contentDescription = null) },
-            onClick = { onDismiss(); menu.onAppInfo(app) },
-        )
-        if (menu.canUninstall(app)) {
+        val actions = if (canUninstall) 2 else 1
+        DropdownMenuGroup(shapes = MenuDefaults.groupShape(groups - 1, groups)) {
             DropdownMenuItem(
-                text = { Text(stringResource(R.string.uninstall)) },
-                leadingIcon = { Icon(Icons.Outlined.Delete, contentDescription = null) },
-                onClick = { onDismiss(); menu.onUninstall(app) },
+                onClick = { onDismiss(); menu.onAppInfo(app) },
+                text = { Text(stringResource(R.string.app_info)) },
+                shape = MenuDefaults.itemShape(0, actions).shape,
+                leadingIcon = { Icon(Icons.Outlined.Info, contentDescription = null) },
             )
+            if (canUninstall) {
+                DropdownMenuItem(
+                    onClick = { onDismiss(); menu.onUninstall(app) },
+                    text = { Text(stringResource(R.string.uninstall)) },
+                    shape = MenuDefaults.itemShape(1, actions).shape,
+                    leadingIcon = { Icon(Icons.Outlined.Delete, contentDescription = null) },
+                )
+            }
         }
     }
 }
