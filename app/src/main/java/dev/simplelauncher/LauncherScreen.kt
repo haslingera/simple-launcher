@@ -1741,9 +1741,6 @@ private const val HEADER_DIM = 0.35f
 private const val OPEN_FADE_MS = 500f
 private val ButtonHeight = 56.dp
 private val FlowerSize = 216.dp
-/** Between the flower and the texts above and below it. */
-private val FlowerGap = 20.dp
-private val WordsHeight = 40.dp
 /** The flower and its words fade in and out over this long. */
 private const val BREATH_FADE_MS = 600f
 /** The petals' smallest size, as a share of their full size: they fade rather than shrink away. */
@@ -1805,14 +1802,14 @@ private fun PauseScreen(
             val startIme = remember { ime }
             val buttonsAlpha = if (startIme <= 0) 1f else ((BUTTONS_FADE_SPAN - ime.toFloat() / startIme) / BUTTONS_FADE_SPAN).coerceIn(0f, 1f)
             Box(Modifier.fillMaxSize().statusBarsPadding()) {
-                // The question, the flower and the breathing words, close together and centred as
-                // one between the top of the screen and the buttons.
+                // The space between the top of the screen and the buttons in thirds: the question
+                // centred in the top one, the flower in the middle, the breathing words in the
+                // bottom one.
                 Column(
                     horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.Center,
                     modifier = Modifier
                         .fillMaxSize()
-                        .padding(top = BarGap, start = edge, end = edge)
+                        .padding(start = edge, end = edge)
                         .padding(bottom = with(density) { maxOf(ime, buttonsBlock).toDp() }),
                 ) {
                     // Read once, then out of the way: once the breath starts it steps back, until
@@ -1823,6 +1820,7 @@ private fun PauseScreen(
                         elapsedMs > PAUSE_MS - OPEN_FADE_MS -> HEADER_DIM + (1f - HEADER_DIM) * ((elapsedMs - (PAUSE_MS - OPEN_FADE_MS)) / OPEN_FADE_MS)
                         else -> 1f - (1f - HEADER_DIM) * ((elapsedMs - LEAD_MS) / 800f).coerceIn(0f, 1f)
                     }
+                    Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
                     Column(
                         horizontalAlignment = Alignment.CenterHorizontally,
                         modifier = Modifier.graphicsLayer { alpha = headerAlpha },
@@ -1837,6 +1835,7 @@ private fun PauseScreen(
                             Spacer(Modifier.height(4.dp))
                             Text(usage, style = type.bodySmall, color = colors.onSurfaceVariant, textAlign = TextAlign.Center)
                         }
+                    }
                     }
                     // After a moment to take it in, one slow breath, 6 s in and 6 s out, as one fluid
                     // motion: six soft petals in the theme's main colour (grey on a monochrome theme)
@@ -1853,7 +1852,10 @@ private fun PauseScreen(
                     val half = LEAD_MS + BREATH_MS / 2f
                     val flowerAlpha = fade(LEAD_MS.toFloat(), PAUSE_MS.toFloat())
                     val petal = colors.primary.copy(alpha = 0.2f * flowerAlpha)
-                    Canvas(Modifier.padding(vertical = FlowerGap).size(FlowerSize)) {
+                    // While the keyboard is still going down there's less room: the flower shrinks
+                    // to fit (it's drawn to its size).
+                    Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                    Canvas(Modifier.size(FlowerSize)) {
                         // Petals overlap past the centre even fully open: no hole in the middle.
                         // Drawn for 168dp at full bloom, scaled to the flower's size.
                         val k = size.minDimension / 168.dp.toPx()
@@ -1865,7 +1867,8 @@ private fun PauseScreen(
                         }
                     }
                     // The breath leads: the largest text on the screen.
-                    Box(Modifier.height(WordsHeight), contentAlignment = Alignment.Center) {
+                    }
+                    Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
                         Text(
                             stringResource(R.string.pause_breathe_in),
                             style = type.titleLarge,
