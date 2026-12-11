@@ -172,6 +172,10 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.animation.core.animate
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.collectLatest
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.unit.offset
+import androidx.compose.ui.unit.constrainWidth
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import android.os.SystemClock
@@ -374,12 +378,20 @@ fun LauncherScreen(
     // when reopening while it was still going down) the keyboard briefly reports a taller height
     // than it shows (its other layout). Used for the layout, that made the screen time sit too
     // high and drop once the keyboard settled, and lifted the bar too high: both jumps.
-    val liveImeTop = WindowInsets.ime.getBottom(density).toFloat()
+    // The keyboard's live height is read only where it is used (effects, layer blocks), never
+    // in composition: read here, it recomposed the whole screen on every frame of the keyboard's
+    // slide, and the keyboard slides on every open and close.
+    val imeInsets = WindowInsets.ime
+    fun liveImeNow(): Float = imeInsets.getBottom(density).toFloat()
+    val imeTargetInsets = WindowInsets.imeAnimationTarget
+    fun imeTargetNow(): Float = imeTargetInsets.getBottom(density).toFloat()
     var restingKeyboard by remember { mutableFloatStateOf(0f) }
-    LaunchedEffect(liveImeTop, imeTargetBottom) {
-        if (liveImeTop > 0f && kotlin.math.abs(liveImeTop - imeTargetBottom) < 2f) {
-            delay(250)
-            restingKeyboard = liveImeTop
+    LaunchedEffect(Unit) {
+        snapshotFlow { liveImeNow() to imeTargetNow() }.collectLatest { (live, target) ->
+            if (live > 0f && kotlin.math.abs(live - target) < 2f) {
+                delay(250)
+                restingKeyboard = live
+            }
         }
     }
     // How far the bar is raised by its own spring (px above home), see ownLift().
@@ -540,8 +552,6 @@ fun LauncherScreen(
     // or a predictive back swipe still in progress) the background fades with it, and if the
     // swipe is cancelled and the keyboard comes back up, so does the background. The search
     // only closes once the keyboard is fully gone.
-    val liveImeNow by rememberUpdatedState(WindowInsets.ime.getBottom(density).toFloat())
-    val imeTargetNow by rememberUpdatedState(imeTargetBottom.toFloat())
     LaunchedEffect(searchOpen) {
         if (!searchOpen) return@LaunchedEffect
         // The keyboard's settled height. Some keyboards overshoot while sliding in and then settle
@@ -552,7 +562,7 @@ fun LauncherScreen(
         var lastLive = -1f
         var lastNanos = 0L
         var speed = 0f
-        snapshotFlow { liveImeNow to imeTargetNow }.collect { (live, target) ->
+        snapshotFlow { liveImeNow() to imeTargetNow() }.collect { (live, target) ->
             val now = System.nanoTime()
             if (lastLive >= 0f && now > lastNanos && live < lastLive) speed = (live - lastLive) / ((now - lastNanos) / 1e9f)
             lastLive = live
@@ -591,7 +601,7 @@ fun LauncherScreen(
             return@LaunchedEffect
         }
         val full = maxOf(navBarHeight, resting) - navBarHeight
-        fun raise() = maxOf(navBarHeight, minOf(liveImeNow, resting)) - navBarHeight
+        fun raise() = maxOf(navBarHeight, minOf(liveImeNow(), resting)) - navBarHeight
         // Ride the keyboard down, measuring its speed. Near the bottom, the spring takes over
         // at that speed, so the motion carries straight on into the dip, without a stop.
         // Closed again before the keyboard had caught up with the bar (quick open and close):
@@ -639,12 +649,12 @@ fun LauncherScreen(
     // Back on the home screen: once no keyboard is reported any more, keyboard changes are ours
     // again. And after closing, the bar stops riding on the keyboard once it is gone.
     LaunchedEffect(returnSignal) {
-        snapshotFlow { liveImeNow }.first { it <= 0f }
+        snapshotFlow { liveImeNow() }.first { it <= 0f }
         away = false
     }
     LaunchedEffect(closingWithKeyboard) {
         if (!closingWithKeyboard) return@LaunchedEffect
-        snapshotFlow { liveImeNow }.first { it <= 0f }
+        snapshotFlow { liveImeNow() }.first { it <= 0f }
         closingWithKeyboard = false
     }
 
@@ -677,7 +687,8 @@ fun LauncherScreen(
             .fillMaxSize()
             .onSizeChanged { rootHeight = it.height.toFloat() }
             // Searching: a solid surface colour from the palette fades in over the wallpaper.
-            .background(colors.surface.copy(alpha = progress.value.coerceIn(0f, 1f)))
+            // Drawn (not composed) from the progress, so the fade doesn't recompose every frame.
+            .drawBehind { drawRect(colors.surface, alpha = progress.value.coerceIn(0f, 1f)) }
             // Long-press the home screen for the settings (the web search engine).
             .pointerInput(searchOpen) {
                 if (searchOpen) return@pointerInput
@@ -806,13 +817,13 @@ fun LauncherScreen(
 
         // Always there: the search bar sits at the bottom of the home screen and rides up with
         // the keyboard. Tapping it, or swiping up, opens the search.
-        val liveIme = WindowInsets.ime.getBottom(density).toFloat()
-        val imeShowing = liveIme > 0f
+        // Only its flips recompose, not every frame of the keyboard's slide.
+        val imeShowing by remember { derivedStateOf { liveImeNow() > 0f } }
         // How far the bar is raised above home (px; below 0 = overshooting below home).
         // It follows its own spring, never below the keyboard's top while the keyboard is up,
         // and the keyboard alone while a back swipe takes the keyboard down.
         fun liftNow(): Float {
-            val ownIme = if (searchOpen || closingWithKeyboard) liveIme else 0f
+            val ownIme = if (searchOpen || closingWithKeyboard) liveImeNow() else 0f
             val kb = if (restingKeyboard > 0f) minOf(ownIme, restingKeyboard) else ownIme
             val kbRaise = maxOf(navBarHeight, kb) - navBarHeight
             val s = barSpring.value
@@ -827,7 +838,6 @@ fun LauncherScreen(
             }
         }
         fun ownLift(): Float = liftNow().also { shownLift[0] = it }
-        val p = progress.value.coerceIn(0f, 1f)
         // 4 rows (and the stack) when today's screen time shows above them; without it, the
         // results may use all the space up to the status bar.
         val statusBarHeight = WindowInsets.statusBars.getTop(density).toFloat()
@@ -839,7 +849,7 @@ fun LauncherScreen(
             listHeight = listHeight,
             imeShowing = imeShowing,
             listAlpha = { progress.value.coerceIn(0f, 1f) },
-            barInset = homeInset + (OpenInset - homeInset) * p,
+            barInset = { homeInset + (OpenInset - homeInset) * progress.value.coerceIn(0f, 1f) },
             onFieldFocused = { focused ->
                 fieldFocused = focused
                 if (focused && !searchOpen) open(CLOSE_MS)
@@ -852,7 +862,7 @@ fun LauncherScreen(
                 // Only while the keyboard is not at rest: at rest it slides down on back and the
                 // search follows it (see above). Coming up or still on its way down, it would
                 // take back for itself (cancelling its slide-in), so the search closes now.
-                val atRest = imeTargetNow > 0f && kotlin.math.abs(liveImeNow - imeTargetNow) < 2f
+                val atRest = imeTargetNow() > 0f && kotlin.math.abs(liveImeNow() - imeTargetNow()) < 2f
                 if (searchOpen && !atRest) {
                     close()
                     true
@@ -1164,7 +1174,8 @@ private fun SearchContent(
     listHeight: Dp,
     imeShowing: Boolean,
     listAlpha: () -> Float,
-    barInset: Dp,
+    /** Read during layout only: it changes every frame while opening and closing. */
+    barInset: () -> Dp,
     onFieldFocused: (Boolean) -> Unit,
     /** Bumped by every request to open (or reopen) the search: the field takes focus and the keyboard comes up. */
     openSignal: Int,
@@ -1330,7 +1341,16 @@ private fun SearchContent(
                     onBackBeforeKeyboard = onBackBeforeKeyboard,
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
-                        .padding(start = barInset, end = barInset, bottom = BarGap),
+                        // The side inset is applied in layout, so its animation re-measures the
+                        // bar without recomposing it.
+                        .layout { measurable, constraints ->
+                            val inset = barInset().roundToPx()
+                            val placeable = measurable.measure(constraints.offset(horizontal = -2 * inset))
+                            layout(constraints.constrainWidth(placeable.width + 2 * inset), placeable.height) {
+                                placeable.place(inset, 0)
+                            }
+                        }
+                        .padding(bottom = BarGap),
                 )
             }
             // The larger of navigation bar and keyboard, never both (stacking them overshot).
