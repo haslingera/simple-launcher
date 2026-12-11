@@ -79,12 +79,13 @@ import androidx.compose.material3.SearchBarDefaults
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.ui.graphics.compositeOver
 import kotlin.math.sin
 import kotlin.math.cos
 import kotlin.math.PI
 import androidx.compose.foundation.Canvas
 import androidx.compose.animation.core.LinearOutSlowInEasing
-import kotlin.math.ceil
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.material.icons.filled.Check
@@ -1729,8 +1730,16 @@ class AppMenu(
 /** An app waiting on the pause screen, and what opens it once the user still wants it. */
 private class PauseRequest(val app: AppEntry, val go: () -> Unit)
 
-/** How long the pause lasts (one sec's study used 10 seconds). */
-private const val PAUSE_MS = 10_000
+/** A moment to take in what's happening before the breath starts; the title stands out meanwhile. */
+private const val LEAD_MS = 2_000
+/** One slow breath, half in and half out. */
+private const val BREATH_MS = 12_000
+/** How long the pause lasts: a little longer than one sec's 10 seconds, so the breath isn't rushed. */
+private const val PAUSE_MS = LEAD_MS + BREATH_MS
+/** Once the breath starts, the title and usage step back to this, and come back at the end. */
+private const val HEADER_DIM = 0.35f
+/** The Open button fades from greyed out to its full colour over the pause's last stretch. */
+private const val OPEN_FADE_MS = 500f
 private val ButtonHeight = 56.dp
 private val FlowerSize = 168.dp
 /** The flower and its words fade in and out over this long. */
@@ -1745,8 +1754,8 @@ private const val PAUSE_FADE_IN_MS = 150
 private const val BUTTONS_FADE_SPAN = 0.4f
 
 /**
- * The pause before opening an app the user marked: a countdown, today's use of the app, and
- * a way out. "Don't open" is the main action throughout; opening waits for the countdown.
+ * The pause before opening an app the user marked: one slow breath, today's use of the app,
+ * and a way out. "Don't open" is the main action throughout; opening waits for the countdown.
  * Back (or a tap outside, there is none) counts as not opening.
  */
 @Composable
@@ -1761,7 +1770,7 @@ private fun PauseScreen(
     val progress = remember { Animatable(0f) }
     LaunchedEffect(Unit) { progress.animateTo(1f, tween(PAUSE_MS, easing = LinearEasing)) }
     val done = progress.value >= 1f
-    val secondsLeft = ceil((1f - progress.value) * PAUSE_MS / 1000f).toInt()
+    val elapsedMs = progress.value * PAUSE_MS
     val colors = MaterialTheme.colorScheme
     val type = MaterialTheme.typography
     // A layer in the launcher's own window (not a dialog, whose window would pop in on top):
@@ -1803,35 +1812,48 @@ private fun PauseScreen(
                         .padding(top = BarGap, start = edge, end = edge)
                         .padding(bottom = with(density) { maxOf(ime, buttonsBlock).toDp() }),
                 ) {
-                    Box(Modifier.size(64.dp)) {
-                        icon?.let { Image(it, contentDescription = null, modifier = Modifier.size(64.dp)) }
+                    // Read once, then out of the way: small and light, and once the breath starts
+                    // they step back further, until it's over.
+                    val headerAlpha = when {
+                        elapsedMs < LEAD_MS -> 1f
+                        done -> 1f
+                        elapsedMs > PAUSE_MS - OPEN_FADE_MS -> HEADER_DIM + (1f - HEADER_DIM) * ((elapsedMs - (PAUSE_MS - OPEN_FADE_MS)) / OPEN_FADE_MS)
+                        else -> 1f - (1f - HEADER_DIM) * ((elapsedMs - LEAD_MS) / 800f).coerceIn(0f, 1f)
                     }
-                    Spacer(Modifier.height(16.dp))
-                    Text(
-                        stringResource(R.string.pause_title, app.label),
-                        style = type.headlineSmall,
-                        color = colors.onSurface,
-                        textAlign = TextAlign.Center,
-                    )
-                    if (usage != null) {
-                        Spacer(Modifier.height(4.dp))
-                        Text(usage, style = type.bodyLarge, color = colors.onSurfaceVariant, textAlign = TextAlign.Center)
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        modifier = Modifier.graphicsLayer { alpha = headerAlpha },
+                    ) {
+                        Box(Modifier.size(48.dp)) {
+                            icon?.let { Image(it, contentDescription = null, modifier = Modifier.size(48.dp)) }
+                        }
+                        Spacer(Modifier.height(12.dp))
+                        Text(
+                            stringResource(R.string.pause_title, app.label),
+                            style = type.titleMedium,
+                            color = colors.onSurfaceVariant,
+                            textAlign = TextAlign.Center,
+                        )
+                        if (usage != null) {
+                            Spacer(Modifier.height(2.dp))
+                            Text(usage, style = type.bodySmall, color = colors.onSurfaceVariant, textAlign = TextAlign.Center)
+                        }
                     }
-                    Spacer(Modifier.height(40.dp))
-                    // One slow breath over the pause, 5 s in and 5 s out, as one fluid motion: six
-                    // soft petals in the theme's main colour (grey on a monochrome theme) grow and
-                    // open into a flower, then close again, turning one way throughout. The
-                    // flower fades in with "Breathe in" and out with "Breathe out", already
-                    // moving; it never shrinks to a dot. The seconds are on the Open button.
-                    val elapsedMs = progress.value * PAUSE_MS
-                    val breath = (1f - cos(2f * PI.toFloat() * progress.value)) / 2f
+                    Spacer(Modifier.height(32.dp))
+                    // After a moment to take it in, one slow breath, 6 s in and 6 s out, as one fluid
+                    // motion: six soft petals in the theme's main colour (grey on a monochrome theme)
+                    // grow and open into a flower, then close again, turning one way throughout.
+                    // The flower fades in with "Breathe in" and out with "Breathe out", already
+                    // moving; it never shrinks to a dot. The flower is the timer: no seconds.
+                    val b = ((elapsedMs - LEAD_MS) / BREATH_MS).coerceIn(0f, 1f)
+                    val breath = (1f - cos(2f * PI.toFloat() * b)) / 2f
                     val grow = PETAL_MIN_SCALE + (1f - PETAL_MIN_SCALE) * (1f - (1f - breath).pow(3))
                     val open = breath.pow(1.5f)
-                    val spin = progress.value * 2f * PI.toFloat() / 3f
+                    val spin = b * 2f * PI.toFloat() / 3f
                     fun fade(from: Float, to: Float) =
                         minOf((elapsedMs - from) / BREATH_FADE_MS, (to - elapsedMs) / BREATH_FADE_MS).coerceIn(0f, 1f)
-                    val half = PAUSE_MS / 2f
-                    val flowerAlpha = fade(0f, PAUSE_MS.toFloat())
+                    val half = LEAD_MS + BREATH_MS / 2f
+                    val flowerAlpha = fade(LEAD_MS.toFloat(), PAUSE_MS.toFloat())
                     val petal = colors.primary.copy(alpha = 0.2f * flowerAlpha)
                     Canvas(Modifier.size(FlowerSize)) {
                         // Petals overlap past the centre even fully open: no hole in the middle.
@@ -1842,17 +1864,18 @@ private fun PauseScreen(
                             drawCircle(petal, radius, center + Offset(distance * cos(angle), distance * sin(angle)))
                         }
                     }
-                    Spacer(Modifier.height(16.dp))
-                    Box(Modifier.height(32.dp), contentAlignment = Alignment.Center) {
+                    Spacer(Modifier.height(12.dp))
+                    // The breath leads: the largest text on the screen.
+                    Box(Modifier.height(40.dp), contentAlignment = Alignment.Center) {
                         Text(
                             stringResource(R.string.pause_breathe_in),
-                            style = type.titleMedium,
+                            style = type.headlineSmall,
                             color = colors.onSurface,
-                            modifier = Modifier.graphicsLayer { alpha = fade(0f, half) },
+                            modifier = Modifier.graphicsLayer { alpha = fade(LEAD_MS.toFloat(), half) },
                         )
                         Text(
                             stringResource(R.string.pause_breathe_out),
-                            style = type.titleMedium,
+                            style = type.headlineSmall,
                             color = colors.onSurface,
                             modifier = Modifier.graphicsLayer { alpha = fade(half, PAUSE_MS.toFloat()) },
                         )
@@ -1870,9 +1893,25 @@ private fun PauseScreen(
                         Text(stringResource(R.string.pause_dont_open), style = type.titleMedium)
                     }
                     Spacer(Modifier.height(8.dp))
-                    FilledTonalButton(onClick = onOpen, enabled = done, modifier = Modifier.fillMaxWidth().height(ButtonHeight)) {
+                    // Always "Open"; it fades from greyed out to its full colour as the flower
+                    // goes, rather than switching in one frame.
+                    val tonal = ButtonDefaults.filledTonalButtonColors()
+                    val ready = ((elapsedMs - (PAUSE_MS - OPEN_FADE_MS)) / OPEN_FADE_MS).coerceIn(0f, 1f).let { it * it * (3f - 2f * it) }
+                    val container = lerp(tonal.disabledContainerColor.compositeOver(colors.surface), tonal.containerColor, ready)
+                    val content = lerp(tonal.disabledContentColor.compositeOver(colors.surface), tonal.contentColor, ready)
+                    FilledTonalButton(
+                        onClick = onOpen,
+                        enabled = done,
+                        colors = ButtonDefaults.filledTonalButtonColors(
+                            containerColor = container,
+                            contentColor = content,
+                            disabledContainerColor = container,
+                            disabledContentColor = content,
+                        ),
+                        modifier = Modifier.fillMaxWidth().height(ButtonHeight),
+                    ) {
                         Text(
-                            if (done) stringResource(R.string.pause_open) else stringResource(R.string.pause_open_in, secondsLeft),
+                            stringResource(R.string.pause_open),
                             style = type.titleMedium,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,

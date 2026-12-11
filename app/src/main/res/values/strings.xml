@@ -30,7 +30,6 @@
         <item quantity="other">Opened %d times today</item>
     </plurals>
     <string name="pause_dont_open">Don\'t open</string>
-    <string name="pause_open_in">Open in %1$ds</string>
     <string name="pause_open">Open</string>
     <string name="pause_breathe_in">Breathe in</string>
     <string name="pause_breathe_out">Breathe out</string>
