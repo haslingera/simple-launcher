@@ -79,6 +79,11 @@ import androidx.compose.material3.SearchBarDefaults
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.Crossfade
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.material3.CircularWavyProgressIndicator
 import androidx.compose.animation.core.LinearOutSlowInEasing
 import kotlin.math.ceil
 import androidx.compose.animation.core.LinearEasing
@@ -1708,6 +1713,9 @@ private class PauseRequest(val app: AppEntry, val go: () -> Unit)
 /** How long the pause lasts (one sec's study used 10 seconds). */
 private const val PAUSE_MS = 10_000
 private val ButtonHeight = 56.dp
+private val RingSize = 168.dp
+/** Half a breath: in, then out, over the pause. */
+private const val BREATH_HALF_MS = 5_000f
 /** How long the pause screen takes to fade in over the search (and out to home). */
 private const val PAUSE_FADE_MS = 250
 /** How long the pause takes to cover the search: quick, while the keyboard is on its way down. */
@@ -1789,18 +1797,51 @@ private fun PauseScreen(
                         Text(usage, style = type.bodyLarge, color = colors.onSurfaceVariant, textAlign = TextAlign.Center)
                     }
                     Spacer(Modifier.height(40.dp))
-                    Box(Modifier.size(144.dp), contentAlignment = Alignment.Center) {
-                        CircularProgressIndicator(
+                    // One slow breath over the pause, 5 s in and 5 s out: a soft circle swells and
+                    // settles inside Material's wavy ring, whose wave calms as the time runs out.
+                    // The seconds are on the Open button.
+                    val elapsed = progress.value * PAUSE_MS / BREATH_HALF_MS
+                    val breath = if (elapsed < 1f) FastOutSlowInEasing.transform(elapsed) else 1f - FastOutSlowInEasing.transform((elapsed - 1f).coerceAtMost(1f))
+                    val ringStroke = with(LocalDensity.current) { Stroke(width = 6.dp.toPx(), cap = StrokeCap.Round) }
+                    Box(Modifier.size(RingSize), contentAlignment = Alignment.Center) {
+                        Box(
+                            Modifier
+                                .size(RingSize - 28.dp)
+                                .graphicsLayer {
+                                    val scale = 0.55f + 0.45f * breath
+                                    scaleX = scale
+                                    scaleY = scale
+                                }
+                                .background(colors.primary.copy(alpha = 0.08f + 0.06f * breath), CircleShape),
+                        )
+                        CircularWavyProgressIndicator(
                             progress = { 1f - progress.value },
                             modifier = Modifier.fillMaxSize(),
-                            strokeWidth = 6.dp,
                             trackColor = colors.surfaceContainerHighest,
+                            stroke = ringStroke,
+                            trackStroke = ringStroke,
                             gapSize = 0.dp,
+                            // Calm by the end: the wave flattens with the time left.
+                            amplitude = { left -> left },
                         )
-                        if (done) {
-                            Icon(Icons.Filled.Check, contentDescription = null, tint = colors.onSurfaceVariant, modifier = Modifier.size(48.dp))
-                        } else {
-                            Text("$secondsLeft", style = type.displayMedium, color = colors.onSurface)
+                        Crossfade(
+                            targetState = when {
+                                done -> 2
+                                elapsed < 1f -> 0
+                                else -> 1
+                            },
+                            animationSpec = tween(400),
+                            label = "breath prompt",
+                        ) { stage ->
+                            if (stage == 2) {
+                                Icon(Icons.Filled.Check, contentDescription = null, tint = colors.onSurfaceVariant, modifier = Modifier.size(48.dp))
+                            } else {
+                                Text(
+                                    stringResource(if (stage == 0) R.string.pause_breathe_in else R.string.pause_breathe_out),
+                                    style = type.titleMedium,
+                                    color = colors.onSurface,
+                                )
+                            }
                         }
                     }
                 }
