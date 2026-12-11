@@ -87,7 +87,6 @@ import androidx.compose.ui.window.DialogWindowProvider
 import kotlin.math.ceil
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.ui.res.pluralStringResource
-import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledTonalButton
@@ -1719,10 +1718,16 @@ private fun PauseScreen(
                 }
             }
         }
+        val edge = BarGap + with(LocalDensity.current) { WindowInsets.navigationBars.getBottom(this).toDp() }
         Surface(color = colors.surface, modifier = Modifier.fillMaxSize()) {
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
-                modifier = Modifier.fillMaxSize().systemBarsPadding().padding(horizontal = 24.dp, vertical = 16.dp),
+                // As on the home screen: the side margin is the gap from the buttons to the bottom
+                // of the screen (navigation bar included), so they sit evenly in the corner.
+                modifier = Modifier
+                    .fillMaxSize()
+                    .statusBarsPadding()
+                    .padding(top = BarGap, start = edge, end = edge, bottom = edge),
             ) {
                 Spacer(Modifier.weight(1f))
                 Box(Modifier.size(64.dp)) {
