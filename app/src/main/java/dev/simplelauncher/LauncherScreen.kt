@@ -1736,12 +1736,20 @@ private const val LEAD_MS = 2_000
 private const val BREATH_MS = 12_000
 /** How long the pause lasts: a little longer than one sec's 10 seconds, so the breath isn't rushed. */
 private const val PAUSE_MS = LEAD_MS + BREATH_MS
+/** The header starts this much larger, alone in the middle, then shrinks to its place as it rises. */
+private const val HEADER_BIG = 1.3f
+/** When the header starts to rise, and how long it takes: it arrives just as the breath begins. */
+private const val RISE_START_MS = 1_300f
+private const val RISE_MS = 1_000f
 /** Once the breath starts, the title and usage step back to this, and come back at the end. */
 private const val HEADER_DIM = 0.35f
 /** The Open button fades from greyed out to its full colour over the pause's last stretch. */
 private const val OPEN_FADE_MS = 500f
 private val ButtonHeight = 56.dp
 private val FlowerSize = 168.dp
+private val HeaderGap = 32.dp
+private val WordsGap = 12.dp
+private val WordsHeight = 40.dp
 /** The flower and its words fade in and out over this long. */
 private const val BREATH_FADE_MS = 600f
 /** The petals' smallest size, as a share of their full size: they fade rather than shrink away. */
@@ -1820,9 +1828,23 @@ private fun PauseScreen(
                         elapsedMs > PAUSE_MS - OPEN_FADE_MS -> HEADER_DIM + (1f - HEADER_DIM) * ((elapsedMs - (PAUSE_MS - OPEN_FADE_MS)) / OPEN_FADE_MS)
                         else -> 1f - (1f - HEADER_DIM) * ((elapsedMs - LEAD_MS) / 800f).coerceIn(0f, 1f)
                     }
+                    // First alone in the middle and larger; then it rises to its place above the
+                    // flower, shrinking as it goes, as the breath begins. Laid out at its final
+                    // size and scaled as one block, so its spacing stays in proportion.
+                    val rise = ((elapsedMs - RISE_START_MS) / RISE_MS).coerceIn(0f, 1f).let {
+                        if (it < 0.5f) 4f * it * it * it else 1f - (-2f * it + 2f).pow(3) / 2f
+                    }
+                    val belowHeader = with(LocalDensity.current) { (HeaderGap + FlowerSize + WordsGap + WordsHeight).toPx() }
                     Column(
                         horizontalAlignment = Alignment.CenterHorizontally,
-                        modifier = Modifier.graphicsLayer { alpha = headerAlpha },
+                        modifier = Modifier.graphicsLayer {
+                            alpha = headerAlpha
+                            val scale = HEADER_BIG + (1f - HEADER_BIG) * rise
+                            scaleX = scale
+                            scaleY = scale
+                            // Centred on its own: half of what sits below it, until it rises.
+                            translationY = belowHeader / 2f * (1f - rise)
+                        },
                     ) {
                         Box(Modifier.size(48.dp)) {
                             icon?.let { Image(it, contentDescription = null, modifier = Modifier.size(48.dp)) }
@@ -1835,11 +1857,11 @@ private fun PauseScreen(
                             textAlign = TextAlign.Center,
                         )
                         if (usage != null) {
-                            Spacer(Modifier.height(2.dp))
+                            Spacer(Modifier.height(4.dp))
                             Text(usage, style = type.bodySmall, color = colors.onSurfaceVariant, textAlign = TextAlign.Center)
                         }
                     }
-                    Spacer(Modifier.height(32.dp))
+                    Spacer(Modifier.height(HeaderGap))
                     // After a moment to take it in, one slow breath, 6 s in and 6 s out, as one fluid
                     // motion: six soft petals in the theme's main colour (grey on a monochrome theme)
                     // grow and open into a flower, then close again, turning one way throughout.
@@ -1864,9 +1886,9 @@ private fun PauseScreen(
                             drawCircle(petal, radius, center + Offset(distance * cos(angle), distance * sin(angle)))
                         }
                     }
-                    Spacer(Modifier.height(12.dp))
+                    Spacer(Modifier.height(WordsGap))
                     // The breath leads: the largest text on the screen.
-                    Box(Modifier.height(40.dp), contentAlignment = Alignment.Center) {
+                    Box(Modifier.height(WordsHeight), contentAlignment = Alignment.Center) {
                         Text(
                             stringResource(R.string.pause_breathe_in),
                             style = type.headlineSmall,
