@@ -1,5 +1,10 @@
 package dev.simplelauncher
 
+import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.ui.window.PopupProperties
 import android.text.format.DateFormat
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.material3.AlertDialog
@@ -289,6 +294,7 @@ fun LauncherScreen(
 
     val query by vm.query.collectAsStateWithLifecycle()
     val results by vm.results.collectAsStateWithLifecycle()
+    val appTimes by vm.appTimes.collectAsStateWithLifecycle()
     val weather by vm.weather.collectAsStateWithLifecycle()
     val engine by vm.engine.collectAsStateWithLifecycle()
     val screenTime by vm.screenTime.collectAsStateWithLifecycle()
@@ -415,6 +421,22 @@ fun LauncherScreen(
         launching = true
         // On success the search is cleared in onStop, once the app covers the launcher.
         if (!vm.launch(app)) launching = false
+    }
+
+    val appMenu = remember(vm) {
+        AppMenu(
+            shortcuts = vm::shortcuts,
+            shortcutIcon = vm::shortcutIcon,
+            onShortcut = { shortcut ->
+                if (!launching) {
+                    launching = true
+                    if (!vm.startShortcut(shortcut)) launching = false
+                }
+            },
+            onAppInfo = vm::openAppInfo,
+            canUninstall = vm::canUninstall,
+            onUninstall = vm::uninstall,
+        )
     }
 
     LaunchedEffect(resetSignal) {
@@ -787,12 +809,13 @@ fun LauncherScreen(
             },
             query = query,
             results = results,
+            appTimes = appTimes,
             cachedIcon = vm::cachedIcon,
             loadIcon = vm::icon,
             // Keys tapped on a keyboard that is still sliding away belong to no search.
             onQueryChange = { if (searchOpen) vm.setQuery(it) },
             onLaunch = ::launchApp,
-            onAppInfo = vm::openAppInfo,
+            appMenu = appMenu,
             engine = engine,
             onSearchWeb = ::searchTheWeb,
             onDismiss = { velocityDpPerMs ->
@@ -1045,11 +1068,13 @@ private fun SearchContent(
     sheetModifier: Modifier,
     query: String,
     results: List<AppEntry>,
+    /** Today's time in each app (ms, by package; null without usage access); the top match shows its own at the row's end. */
+    appTimes: Map<String, Long>?,
     cachedIcon: (AppEntry) -> ImageBitmap?,
     loadIcon: suspend (AppEntry, Int) -> ImageBitmap?,
     onQueryChange: (String) -> Unit,
     onLaunch: (AppEntry) -> Unit,
-    onAppInfo: (AppEntry) -> Unit,
+    appMenu: AppMenu,
     engine: SearchEngine?,
     onSearchWeb: () -> Unit,
     /** Called with the swipe's downward speed in dp/ms, or null for a tap or key. */
@@ -1148,12 +1173,13 @@ private fun SearchContent(
                     open = open,
                     query = query,
                     results = results,
+                    appTimes = appTimes,
                     engine = engine,
                     rowsBottom = listHeight,
                     cachedIcon = cachedIcon,
                     loadIcon = loadIcon,
                     onLaunch = onLaunch,
-                    onAppInfo = onAppInfo,
+                    appMenu = appMenu,
                     onSearchWeb = onSearchWeb,
                     modifier = Modifier
                         .fillMaxWidth()
@@ -1219,17 +1245,20 @@ private fun StackedResults(
     open: Boolean,
     query: String,
     results: List<AppEntry>,
+    appTimes: Map<String, Long>?,
     engine: SearchEngine?,
     rowsBottom: Dp,
     cachedIcon: (AppEntry) -> ImageBitmap?,
     loadIcon: suspend (AppEntry, Int) -> ImageBitmap?,
     onLaunch: (AppEntry) -> Unit,
-    onAppInfo: (AppEntry) -> Unit,
+    appMenu: AppMenu,
     onSearchWeb: () -> Unit,
     modifier: Modifier,
 ) {
     val density = LocalDensity.current
     val scope = rememberCoroutineScope()
+    // The app whose long-press menu is open (by key), with its shortcuts, loaded before it opens.
+    var menuFor by remember { mutableStateOf<Pair<String, List<AppShortcut>>?>(null) }
     val colors = MaterialTheme.colorScheme
     val showWeb = query.isNotBlank()
     val count = results.size + if (showWeb) 1 else 0
@@ -1326,6 +1355,12 @@ private fun StackedResults(
                         engine?.label ?: stringResource(R.string.the_web),
                         query.trim(),
                     ),
+                    // Only on the highlighted top match (the one Enter opens), and only with usage
+                    // access. Under a minute counts as not used ("0m" would read oddly).
+                    time = if (app == null || i != 0 || appTimes == null) null else {
+                        appTimes[app.component.packageName]?.takeIf { it >= 60_000 }?.let(::formatDuration)
+                            ?: stringResource(R.string.not_used_today)
+                    },
                     // The top match is highlighted (Enter opens it); the web row only when no app matches.
                     isDefault = i == 0,
                     unfolded = { unfolded(i) },
@@ -1347,7 +1382,11 @@ private fun StackedResults(
                             else -> onSearchWeb()
                         }
                     },
-                    onLongClick = { if (app != null && unfolded(i) >= 1f) onAppInfo(app) },
+                    onLongClick = {
+                        if (app != null && unfolded(i) >= 1f) {
+                            scope.launch { menuFor = app.key to appMenu.shortcuts(app) }
+                        }
+                    },
                     modifier = Modifier.zIndex((count - i).toFloat()),
                 ) {
                     if (app != null) {
@@ -1356,6 +1395,14 @@ private fun StackedResults(
                             if (value == null) value = loadIcon(app, iconPx)
                         }
                         icon?.let { Image(it, contentDescription = null, modifier = Modifier.size(IconSize)) }
+                        val open = menuFor?.takeIf { it.first == app.key }
+                        AppMenuPopup(
+                            app = app,
+                            shortcuts = open?.second.orEmpty(),
+                            expanded = open != null,
+                            menu = appMenu,
+                            onDismiss = { menuFor = null },
+                        )
                     } else {
                         Box(
                             Modifier
@@ -1396,6 +1443,8 @@ private fun StackedResults(
 @Composable
 private fun StackRow(
     label: String,
+    /** Today's time in the app, at the row's right end; null for none. */
+    time: String?,
     isDefault: Boolean,
     unfolded: () -> Float,
     depth: () -> Float,
@@ -1462,11 +1511,31 @@ private fun StackRow(
             overflow = TextOverflow.Ellipsis,
             // The name comes in late, once the row is nearly out of the stack (so it never runs
             // into "N more"), or straight away for the last row on its own.
-            modifier = Modifier.graphicsLayer {
-                val late = ((unfolded() - 0.6f) / 0.4f).coerceIn(0f, 1f)
-                alpha = maxOf(late * late, solo())
-            },
+            modifier = Modifier
+                .weight(1f)
+                .graphicsLayer {
+                    val late = ((unfolded() - 0.6f) / 0.4f).coerceIn(0f, 1f)
+                    alpha = maxOf(late * late, solo())
+                },
         )
+        if (time != null) {
+            Spacer(Modifier.width(12.dp))
+            // Only on a full row, not on the last folded one showing small with its name.
+            Text(
+                time,
+                style = MaterialTheme.typography.bodyLarge.copy(fontSize = MaterialTheme.typography.labelLarge.fontSize),
+                color = if (isDefault) colors.onSecondaryContainer.copy(alpha = 0.7f) else colors.onSurfaceVariant,
+                maxLines = 1,
+                // 22dp to the row's end in all (with its 16dp): about the space above and below
+                // the digits in the 56dp row, so the time sits evenly in the pill's round end.
+                modifier = Modifier
+                    .padding(end = 6.dp)
+                    .graphicsLayer {
+                        val late = ((unfolded() - 0.6f) / 0.4f).coerceIn(0f, 1f)
+                        alpha = late * late
+                    },
+            )
+        }
     }
 }
 
@@ -1514,6 +1583,66 @@ private fun AppRow(
         )
     }
 }
+
+/** What an app's long-press menu can do. */
+class AppMenu(
+    val shortcuts: suspend (AppEntry) -> List<AppShortcut>,
+    val shortcutIcon: suspend (AppShortcut, Int) -> ImageBitmap?,
+    val onShortcut: (AppShortcut) -> Unit,
+    val onAppInfo: (AppEntry) -> Unit,
+    val canUninstall: (AppEntry) -> Boolean,
+    val onUninstall: (AppEntry) -> Unit,
+)
+
+/**
+ * The long-press menu, as other launchers have it: the app's shortcuts, then App info and
+ * Uninstall (not for system apps). It opens at the row's icon.
+ */
+@Composable
+private fun AppMenuPopup(
+    app: AppEntry,
+    shortcuts: List<AppShortcut>,
+    expanded: Boolean,
+    menu: AppMenu,
+    onDismiss: () -> Unit,
+) {
+    val iconPx = with(LocalDensity.current) { MenuIconSize.roundToPx() }
+    DropdownMenu(
+        expanded = expanded,
+        onDismissRequest = onDismiss,
+        // Not focusable: taking the focus from the search field would drop the keyboard, and
+        // with it the whole search. A tap outside still closes the menu.
+        properties = PopupProperties(focusable = false),
+    ) {
+        shortcuts.forEach { shortcut ->
+            val icon by produceState<ImageBitmap?>(null, shortcut.key) { value = menu.shortcutIcon(shortcut, iconPx) }
+            DropdownMenuItem(
+                text = { Text(shortcut.label, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                leadingIcon = {
+                    Box(Modifier.size(MenuIconSize)) {
+                        icon?.let { Image(it, contentDescription = null, modifier = Modifier.size(MenuIconSize)) }
+                    }
+                },
+                onClick = { onDismiss(); menu.onShortcut(shortcut) },
+            )
+        }
+        if (shortcuts.isNotEmpty()) HorizontalDivider()
+        DropdownMenuItem(
+            text = { Text(stringResource(R.string.app_info)) },
+            leadingIcon = { Icon(Icons.Outlined.Info, contentDescription = null) },
+            onClick = { onDismiss(); menu.onAppInfo(app) },
+        )
+        if (menu.canUninstall(app)) {
+            DropdownMenuItem(
+                text = { Text(stringResource(R.string.uninstall)) },
+                leadingIcon = { Icon(Icons.Outlined.Delete, contentDescription = null) },
+                onClick = { onDismiss(); menu.onUninstall(app) },
+            )
+        }
+    }
+}
+
+private val MenuIconSize = 24.dp
 
 /** "Search <engine> for "…"": opens the browser on the chosen engine (asks which, the first time). */
 @Composable

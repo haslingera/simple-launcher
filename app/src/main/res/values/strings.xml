@@ -11,6 +11,9 @@
     <string name="weather_tap">Tap to show weather</string>
     <string name="weather_loading">Loading weather</string>
     <string name="weather_credit">Weather data by Open-Meteo</string>
+    <string name="not_used_today">Not used today</string>
+    <string name="app_info">App info</string>
+    <string name="uninstall">Uninstall</string>
     <string name="more_results">%1$d more</string>
     <string name="settings_title">Settings</string>
     <string name="not_set">Not set</string>

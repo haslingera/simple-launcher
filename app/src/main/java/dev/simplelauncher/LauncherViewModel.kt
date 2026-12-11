@@ -24,9 +24,15 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
     /** Foreground time today in ms; null until usage access is allowed. */
     val screenTime: StateFlow<Long?> = _screenTime.asStateFlow()
 
+    private val _appTimes = MutableStateFlow<Map<String, Long>?>(null)
+    /** Foreground time today in ms, per package (unused apps left out); null without usage access. */
+    val appTimes: StateFlow<Map<String, Long>?> = _appTimes.asStateFlow()
+
     fun refreshScreenTime() {
         viewModelScope.launch {
-            _screenTime.value = withContext(Dispatchers.IO) { runCatching { screenTimeRepo.todayMillis() }.getOrNull() }
+            val byApp = withContext(Dispatchers.IO) { runCatching { screenTimeRepo.todayByApp() }.getOrNull() }
+            _screenTime.value = byApp?.values?.sum()
+            _appTimes.value = byApp
         }
     }
 
@@ -86,6 +92,17 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
     suspend fun icon(app: AppEntry, sizePx: Int) = withContext(Dispatchers.IO) { appRepo.icon(app, sizePx) }
 
     fun openAppInfo(app: AppEntry) = appRepo.openAppInfo(app)
+
+    suspend fun shortcuts(app: AppEntry) = withContext(Dispatchers.IO) { appRepo.shortcuts(app) }
+
+    suspend fun shortcutIcon(shortcut: AppShortcut, sizePx: Int) =
+        withContext(Dispatchers.IO) { appRepo.shortcutIcon(shortcut, sizePx) }
+
+    fun startShortcut(shortcut: AppShortcut) = appRepo.startShortcut(shortcut)
+
+    fun canUninstall(app: AppEntry) = appRepo.canUninstall(app)
+
+    fun uninstall(app: AppEntry) = appRepo.uninstall(app)
 
     /** Refreshes the weather if the cached value is older than 30 minutes (or [force]). */
     fun refreshWeather(force: Boolean = false) {

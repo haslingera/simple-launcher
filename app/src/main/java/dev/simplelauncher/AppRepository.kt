@@ -2,8 +2,12 @@ package dev.simplelauncher
 
 import android.content.ComponentName
 import android.content.Context
+import android.content.Intent
+import android.content.pm.ApplicationInfo
 import android.content.pm.LauncherActivityInfo
 import android.content.pm.LauncherApps
+import android.content.pm.ShortcutInfo
+import android.net.Uri
 import android.os.Handler
 import android.os.Looper
 import android.os.UserHandle
@@ -25,6 +29,11 @@ class AppEntry(
 
     /** Lowercased, accent-free label used for matching. */
     val searchKey: String = normalize(label)
+}
+
+/** One of an app's shortcuts (e.g. "New message"), for its long-press menu. */
+class AppShortcut(val label: String, internal val info: ShortcutInfo) {
+    val key: String = "${info.`package`}/${info.id}"
 }
 
 /** Loads launchable apps (including work-profile apps) and watches for installs/removals. */
@@ -67,6 +76,47 @@ class AppRepository(private val context: Context) {
 
     fun openAppInfo(app: AppEntry) {
         launcherApps.startAppDetailsActivity(app.component, app.user, null, null)
+    }
+
+    /**
+     * The app's own shortcuts (static ones from its manifest first, then dynamic ones), as the
+     * long-press menu of other launchers shows them. Only a default launcher may read them.
+     */
+    fun shortcuts(app: AppEntry, max: Int = 4): List<AppShortcut> = runCatching {
+        if (!launcherApps.hasShortcutHostPermission()) return emptyList()
+        val query = LauncherApps.ShortcutQuery()
+            .setPackage(app.component.packageName)
+            .setActivity(app.component)
+            .setQueryFlags(LauncherApps.ShortcutQuery.FLAG_MATCH_MANIFEST or LauncherApps.ShortcutQuery.FLAG_MATCH_DYNAMIC)
+        launcherApps.getShortcuts(query, app.user).orEmpty()
+            .filter { it.isEnabled }
+            .sortedWith(compareBy<ShortcutInfo>({ it.isDynamic }, { it.rank }))
+            .take(max)
+            .map { AppShortcut((it.shortLabel ?: it.longLabel ?: "").toString(), it) }
+    }.getOrDefault(emptyList())
+
+    fun shortcutIcon(shortcut: AppShortcut, sizePx: Int): ImageBitmap? = runCatching {
+        val density = context.resources.displayMetrics.densityDpi
+        launcherApps.getShortcutIconDrawable(shortcut.info, density)?.toBitmap(sizePx, sizePx)?.asImageBitmap()
+    }.getOrNull()
+
+    fun startShortcut(shortcut: AppShortcut): Boolean = runCatching {
+        launcherApps.startShortcut(shortcut.info, null, null)
+    }.isSuccess
+
+    /** System apps can't be uninstalled (at most their updates removed, in App info). */
+    fun canUninstall(app: AppEntry): Boolean =
+        app.info.applicationInfo.flags and ApplicationInfo.FLAG_SYSTEM == 0
+
+    /** The system's own "Uninstall this app?" dialog. */
+    fun uninstall(app: AppEntry) {
+        runCatching {
+            context.startActivity(
+                Intent(Intent.ACTION_DELETE, Uri.fromParts("package", app.component.packageName, null))
+                    .putExtra(Intent.EXTRA_USER, app.user)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+            )
+        }
     }
 
     fun watch(onChange: () -> Unit): () -> Unit {
