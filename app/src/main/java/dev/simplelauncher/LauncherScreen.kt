@@ -1871,13 +1871,15 @@ private fun PauseScreen(
                     Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
                         Text(
                             stringResource(R.string.pause_breathe_in),
-                            style = type.titleLarge,
+                            // Medium weight, as in the mocks.
+                            style = type.titleLarge.copy(fontWeight = FontWeight.Medium),
                             color = colors.onSurface,
                             modifier = Modifier.graphicsLayer { alpha = fade(LEAD_MS.toFloat(), half) },
                         )
                         Text(
                             stringResource(R.string.pause_breathe_out),
-                            style = type.titleLarge,
+                            // Medium weight, as in the mocks.
+                            style = type.titleLarge.copy(fontWeight = FontWeight.Medium),
                             color = colors.onSurface,
                             modifier = Modifier.graphicsLayer { alpha = fade(half, PAUSE_MS.toFloat()) },
                         )
