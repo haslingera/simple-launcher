@@ -83,8 +83,6 @@ import kotlin.math.sin
 import kotlin.math.cos
 import kotlin.math.PI
 import androidx.compose.foundation.Canvas
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.LinearOutSlowInEasing
 import kotlin.math.ceil
 import androidx.compose.animation.core.LinearEasing
@@ -1715,8 +1713,10 @@ private class PauseRequest(val app: AppEntry, val go: () -> Unit)
 private const val PAUSE_MS = 10_000
 private val ButtonHeight = 56.dp
 private val FlowerSize = 168.dp
-/** Half a breath: in, then out, over the pause. */
-private const val BREATH_HALF_MS = 5_000f
+/** The flower and its words fade in and out over this long. */
+private const val BREATH_FADE_MS = 600f
+/** The petals' smallest size, as a share of their full size: they fade rather than shrink away. */
+private const val PETAL_MIN_SCALE = 0.45f
 /** How long the pause screen takes to fade in over the search (and out to home). */
 private const val PAUSE_FADE_MS = 250
 /** How long the pause takes to cover the search: quick, while the keyboard is on its way down. */
@@ -1798,47 +1798,44 @@ private fun PauseScreen(
                         Text(usage, style = type.bodyLarge, color = colors.onSurfaceVariant, textAlign = TextAlign.Center)
                     }
                     Spacer(Modifier.height(40.dp))
-                    // One slow breath over the pause, 5 s in and 5 s out: six soft petals open into
-                    // a flower and fold back, in the theme's colours (greys on a monochrome theme).
-                    // The seconds are on the Open button.
-                    val elapsed = progress.value * PAUSE_MS / BREATH_HALF_MS
-                    val breath = if (elapsed < 1f) FastOutSlowInEasing.transform(elapsed) else 1f - FastOutSlowInEasing.transform((elapsed - 1f).coerceAtMost(1f))
-                    val petalColors = listOf(colors.primary, colors.tertiary, colors.secondary)
+                    // One slow breath over the pause, 5 s in and 5 s out, as one fluid motion: six
+                    // soft petals in the theme's main colour (grey on a monochrome theme) grow and
+                    // open into a flower, then close again, turning one way throughout. The
+                    // flower fades in with "Breathe in" and out with "Breathe out", already
+                    // moving; it never shrinks to a dot. The seconds are on the Open button.
+                    val elapsedMs = progress.value * PAUSE_MS
+                    val breath = (1f - cos(2f * PI.toFloat() * progress.value)) / 2f
+                    val grow = PETAL_MIN_SCALE + (1f - PETAL_MIN_SCALE) * (1f - (1f - breath).pow(3))
+                    val open = breath.pow(1.5f)
+                    val spin = progress.value * 2f * PI.toFloat() / 3f
+                    fun fade(from: Float, to: Float) =
+                        minOf((elapsedMs - from) / BREATH_FADE_MS, (to - elapsedMs) / BREATH_FADE_MS).coerceIn(0f, 1f)
+                    val half = PAUSE_MS / 2f
+                    val flowerAlpha = fade(0f, PAUSE_MS.toFloat())
+                    val petal = colors.primary.copy(alpha = 0.2f * flowerAlpha)
                     Canvas(Modifier.size(FlowerSize)) {
-                        val distance = (6 + 28 * breath).dp.toPx()
-                        val radius = (19 + 13 * breath).dp.toPx()
+                        // Petals overlap past the centre even fully open: no hole in the middle.
+                        val distance = (40f * open).dp.toPx()
+                        val radius = ((24f + 20f * open) * grow).dp.toPx()
                         repeat(6) { i ->
-                            // A little turn as it opens, like a flower unfolding.
-                            val angle = i * PI.toFloat() / 3f + breath * 0.5f
-                            drawCircle(
-                                color = petalColors[i % 3].copy(alpha = 0.22f),
-                                radius = radius,
-                                center = center + Offset(distance * cos(angle), distance * sin(angle)),
-                            )
+                            val angle = i * PI.toFloat() / 3f + spin
+                            drawCircle(petal, radius, center + Offset(distance * cos(angle), distance * sin(angle)))
                         }
                     }
                     Spacer(Modifier.height(16.dp))
-                    Crossfade(
-                        targetState = when {
-                            done -> 2
-                            elapsed < 1f -> 0
-                            else -> 1
-                        },
-                        animationSpec = tween(400),
-                        modifier = Modifier.height(32.dp),
-                        label = "breath prompt",
-                    ) { stage ->
-                        Box(Modifier.fillMaxHeight(), contentAlignment = Alignment.Center) {
-                            if (stage == 2) {
-                                Icon(Icons.Filled.Check, contentDescription = null, tint = colors.onSurfaceVariant, modifier = Modifier.size(28.dp))
-                            } else {
-                                Text(
-                                    stringResource(if (stage == 0) R.string.pause_breathe_in else R.string.pause_breathe_out),
-                                    style = type.titleMedium,
-                                    color = colors.onSurface,
-                                )
-                            }
-                        }
+                    Box(Modifier.height(32.dp), contentAlignment = Alignment.Center) {
+                        Text(
+                            stringResource(R.string.pause_breathe_in),
+                            style = type.titleMedium,
+                            color = colors.onSurface,
+                            modifier = Modifier.graphicsLayer { alpha = fade(0f, half) },
+                        )
+                        Text(
+                            stringResource(R.string.pause_breathe_out),
+                            style = type.titleMedium,
+                            color = colors.onSurface,
+                            modifier = Modifier.graphicsLayer { alpha = fade(half, PAUSE_MS.toFloat()) },
+                        )
                     }
                 }
                 // As on the home screen: the side margin is the gap from the buttons to the
