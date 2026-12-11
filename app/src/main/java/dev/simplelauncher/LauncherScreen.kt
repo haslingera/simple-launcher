@@ -8,6 +8,12 @@ import androidx.compose.material3.MenuDefaults
 import androidx.compose.material3.DropdownMenuGroup
 import androidx.compose.material3.DropdownMenuPopup
 import androidx.compose.ui.window.PopupProperties
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.IntRect
+import androidx.compose.ui.window.PopupPositionProvider
+import androidx.compose.ui.window.Popup
 import android.text.format.DateFormat
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.material3.AlertDialog
@@ -1261,6 +1267,8 @@ private fun StackedResults(
     val scope = rememberCoroutineScope()
     // The app whose long-press menu is open (by key), with its shortcuts, loaded before it opens.
     var menuFor by remember { mutableStateOf<Pair<String, List<AppShortcut>>?>(null) }
+    // The keyboard is out of the menu's reach: typing (or the search closing) closes the menu.
+    LaunchedEffect(query, open) { menuFor = null }
     val colors = MaterialTheme.colorScheme
     val showWeb = query.isNotBlank()
     val count = results.size + if (showWeb) 1 else 0
@@ -1613,6 +1621,32 @@ private fun AppMenuPopup(
     val iconPx = with(LocalDensity.current) { MenuIconSize.roundToPx() }
     val canUninstall = menu.canUninstall(app)
     val groups = if (shortcuts.isEmpty()) 1 else 2
+    // The menu can't take focus (see below), so on its own a tap outside it would also reach
+    // whatever is under the finger: a row, the bar, the space that closes the search. A clear
+    // layer over the whole screen, under the menu, takes such a tap and only closes the menu.
+    if (expanded) {
+        Popup(
+            popupPositionProvider = WholeWindow,
+            properties = PopupProperties(focusable = false, clippingEnabled = false),
+        ) {
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .pointerInput(Unit) {
+                        awaitEachGesture {
+                            awaitFirstDown(requireUnconsumed = false).consume()
+                            onDismiss()
+                            // The rest of the gesture (a drag, say) goes nowhere either.
+                            while (true) {
+                                val event = awaitPointerEvent()
+                                event.changes.forEach { it.consume() }
+                                if (event.changes.none { it.pressed }) break
+                            }
+                        }
+                    },
+            )
+        }
+    }
     DropdownMenuPopup(
         expanded = expanded,
         onDismissRequest = onDismiss,
@@ -1659,6 +1693,16 @@ private fun AppMenuPopup(
 }
 
 private val MenuIconSize = 24.dp
+
+/** Puts a popup at the window's top left, whatever it's anchored to (for a full-screen layer). */
+private object WholeWindow : PopupPositionProvider {
+    override fun calculatePosition(
+        anchorBounds: IntRect,
+        windowSize: IntSize,
+        layoutDirection: LayoutDirection,
+        popupContentSize: IntSize,
+    ) = IntOffset.Zero
+}
 
 /** "Search <engine> for "…"": opens the browser on the chosen engine (asks which, the first time). */
 @Composable
