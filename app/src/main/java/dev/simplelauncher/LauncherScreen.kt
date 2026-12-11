@@ -955,10 +955,11 @@ fun LauncherScreen(
                     // "0m today" says nothing: under a minute, only how often.
                     pluralStringResource(R.plurals.pause_opened_today, opens, opens)
                 } else {
+                    // "Opened 14 times today · 12m"
                     stringResource(
                         R.string.pause_usage,
+                        pluralStringResource(R.plurals.pause_opened_today, opens, opens),
                         formatDuration(ms),
-                        pluralStringResource(R.plurals.pause_opened, opens, opens),
                     )
                 }
             },
@@ -1826,7 +1827,7 @@ private fun PauseScreen(
                         modifier = Modifier.graphicsLayer { alpha = headerAlpha },
                     ) {
                         Text(
-                            stringResource(R.string.pause_title, app.label),
+                            app.label,
                             style = type.titleMedium,
                             color = colors.onSurface,
                             textAlign = TextAlign.Center,
