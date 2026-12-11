@@ -691,15 +691,17 @@ fun LauncherScreen(
             // Drawn (not composed) from the progress, so the fade doesn't recompose every frame.
             .drawBehind { drawRect(colors.surface, alpha = progress.value.coerceIn(0f, 1f)) }
             // Long-press the home screen for the settings (the web search engine).
-            .pointerInput(searchOpen) {
-                if (searchOpen) return@pointerInput
+            // Neither while the pause is up: it covers the screen, and its buttons need the
+            // touches (see PauseScreen).
+            .pointerInput(searchOpen, pausing != null) {
+                if (searchOpen || pausing != null) return@pointerInput
                 detectTapGestures(onLongPress = {
                     view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
                     settingsOpen = true
                 })
             }
-            .pointerInput(searchOpen) {
-                if (searchOpen) return@pointerInput
+            .pointerInput(searchOpen, pausing != null) {
+                if (searchOpen || pausing != null) return@pointerInput
                 val armAt = ArmDistance.toPx()
                 val armDownAt = ShadeArmDistance.toPx()
                 val velocity = VelocityTracker()
@@ -1736,11 +1738,6 @@ private const val LEAD_MS = 1_200
 private const val BREATH_MS = 12_000
 /** How long the pause lasts: a little longer than one sec's 10 seconds, so the breath isn't rushed. */
 private const val PAUSE_MS = LEAD_MS + BREATH_MS
-/** The heading fades in over this long, after the pause has covered the search. */
-private const val HEADER_IN_DELAY_MS = 120f
-private const val HEADER_IN_MS = 500f
-/** Once the breath starts, the title and usage step back to this, and come back at the end. */
-private const val HEADER_DIM = 0.35f
 /** The Open button fades from greyed out to its full colour over the pause's last stretch. */
 private const val OPEN_FADE_MS = 500f
 private val ButtonHeight = 56.dp
@@ -1785,14 +1782,12 @@ private fun PauseScreen(
                 .fillMaxSize()
                 .graphicsLayer { alpha = veil() }
                 .pointerInput(Unit) {
+                    // Being on top is what keeps touches from the launcher under it; the home
+                    // screen's own gestures are off while it's up. Only the touch down is taken
+                    // here: taking every move too made the buttons drop taps with the slightest
+                    // wobble (a button's tap is cancelled when a move is taken).
                     awaitEachGesture {
-                        // After the buttons (children see a touch first): everything else stops here.
                         awaitFirstDown(requireUnconsumed = false).consume()
-                        while (true) {
-                            val event = awaitPointerEvent()
-                            event.changes.forEach { it.consume() }
-                            if (event.changes.none { it.pressed }) break
-                        }
                     }
                 },
         ) {
@@ -1816,35 +1811,29 @@ private fun PauseScreen(
                         .padding(start = edge, end = edge)
                         .padding(bottom = with(density) { buttonsBlock.toDp() }),
                 ) {
-                    // Fades in (and settles from a touch smaller) as the pause appears; once the
-                    // breath starts it steps back, until it's over.
-                    val entrance = ((elapsedMs - HEADER_IN_DELAY_MS) / HEADER_IN_MS).coerceIn(0f, 1f).let { 1f - (1f - it) * (1f - it) * (1f - it) }
-                    val headerAlpha = entrance * when {
-                        elapsedMs < LEAD_MS -> 1f
-                        done -> 1f
-                        elapsedMs > PAUSE_MS - OPEN_FADE_MS -> HEADER_DIM + (1f - HEADER_DIM) * ((elapsedMs - (PAUSE_MS - OPEN_FADE_MS)) / OPEN_FADE_MS)
-                        else -> 1f - (1f - HEADER_DIM) * ((elapsedMs - LEAD_MS) / 800f).coerceIn(0f, 1f)
-                    }
+                    // The app's name, at full strength throughout; how much it's been used today
+                    // only appears once the breath is over, with the Open button. Its room is kept,
+                    // so the name doesn't move when it comes.
+                    val usageAlpha = ((elapsedMs - (PAUSE_MS - OPEN_FADE_MS)) / OPEN_FADE_MS).coerceIn(0f, 1f)
                     Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-                    Column(
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        modifier = Modifier.graphicsLayer {
-                            alpha = headerAlpha
-                            scaleX = 0.94f + 0.06f * entrance
-                            scaleY = scaleX
-                        },
-                    ) {
-                        Text(
-                            app.label,
-                            style = type.titleLarge.copy(fontWeight = FontWeight.Medium),
-                            color = colors.onSurface,
-                            textAlign = TextAlign.Center,
-                        )
-                        if (usage != null) {
-                            Spacer(Modifier.height(4.dp))
-                            Text(usage, style = type.bodySmall, color = colors.onSurfaceVariant, textAlign = TextAlign.Center)
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Text(
+                                stringResource(R.string.pause_title, app.label),
+                                style = type.titleLarge.copy(fontWeight = FontWeight.SemiBold),
+                                color = colors.onSurface,
+                                textAlign = TextAlign.Center,
+                            )
+                            if (usage != null) {
+                                Spacer(Modifier.height(4.dp))
+                                Text(
+                                    usage,
+                                    style = type.bodySmall,
+                                    color = colors.onSurfaceVariant,
+                                    textAlign = TextAlign.Center,
+                                    modifier = Modifier.graphicsLayer { alpha = usageAlpha },
+                                )
+                            }
                         }
-                    }
                     }
                     // After a moment to take it in, one slow breath, 6 s in and 6 s out, as one fluid
                     // motion: six soft petals in the theme's main colour (grey on a monochrome theme)
