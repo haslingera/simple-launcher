@@ -69,9 +69,6 @@ import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.systemGestures
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Search
@@ -79,11 +76,18 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
-import androidx.compose.material3.SearchBar
 import androidx.compose.material3.SearchBarDefaults
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
+import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.material3.contentColorFor
+import androidx.compose.foundation.text.input.clearText
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
+import androidx.compose.foundation.text.input.rememberTextFieldState
+import androidx.compose.foundation.text.input.InputTransformation
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -1220,6 +1224,7 @@ private fun SearchContent(
                 SearchField(
                     query = query,
                     onQueryChange = onQueryChange,
+                    acceptsInput = open,
                     onGo = {
                         val top = results.firstOrNull()
                         if (top != null) onLaunch(top) else if (query.isNotBlank()) onSearchWeb()
@@ -1801,23 +1806,31 @@ private fun SettingsDialog(
         text = {
             Column {
                 ListItem(
-                    headlineContent = { Text(stringResource(R.string.engine_title)) },
                     supportingContent = { Text(engine?.label ?: stringResource(R.string.not_set)) },
                     colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                     modifier = Modifier.clip(MaterialTheme.shapes.medium).clickable(onClick = onEngine),
-                )
+                ) { Text(stringResource(R.string.engine_title)) }
             }
         },
         confirmButton = { TextButton(onClick = onDismiss) { Text(stringResource(android.R.string.ok)) } },
     )
 }
 
-/** The Material 3 search bar (collapsed), with its standard leading search icon. */
+/**
+ * The search bar: a text field drawn like Material 3's collapsed search bar (its surface, sizes
+ * and colours).
+ *
+ * Not Material's SearchBar: its current version is a button that expands into Material's own
+ * search screen and results (collapsed, it turns the keyboard off; its field expands on a tap and
+ * drops focus on collapse), while ours types in place, under our own results.
+ */
 @OptIn(ExperimentalMaterial3Api::class, androidx.compose.ui.ExperimentalComposeUiApi::class)
 @Composable
 private fun SearchField(
     query: String,
     onQueryChange: (String) -> Unit,
+    /** False while the search is closed: keys tapped on a keyboard still sliding away go nowhere. */
+    acceptsInput: Boolean,
     onGo: () -> Unit,
     focusRequester: FocusRequester,
     onFocused: (Boolean) -> Unit,
@@ -1830,39 +1843,32 @@ private fun SearchField(
     // screen: the bar itself may be sliding under a finger that holds still.
     val barCoords = remember { arrayOfNulls<LayoutCoordinates>(1) }
     fun onScreen(p: Offset): Offset = barCoords[0]?.takeIf { it.isAttached }?.localToRoot(p) ?: p
-    SearchBar(
-        inputField = {
-            SearchBarDefaults.InputField(
-                query = query,
-                onQueryChange = onQueryChange,
-                onSearch = { onGo() },
-                expanded = false,
-                onExpandedChange = {},
-                placeholder = { Text(stringResource(R.string.search_placeholder)) },
-                leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
-                trailingIcon = if (query.isNotEmpty()) {
-                    {
-                        IconButton(onClick = { onQueryChange("") }) {
-                            Icon(Icons.Filled.Close, contentDescription = "Clear")
-                        }
-                    }
-                } else {
-                    null
-                },
-                modifier = Modifier
-                    .focusRequester(focusRequester)
-                    .onFocusChanged { onFocused(it.isFocused) }
-                    // Back reaches the keyboard first. A keyboard that is still coming up takes
-                    // it to cancel itself, and the search never heard of it (it stayed open
-                    // without a keyboard). So the search sees back first.
-                    .onInterceptKeyBeforeSoftKeyboard { e ->
-                        e.key == Key.Back && onBackBeforeKeyboard()
-                    },
-            )
-        },
-        expanded = false,
-        onExpandedChange = {},
-        windowInsets = WindowInsets(0, 0, 0, 0),
+    // The field keeps its own text; the model's query follows it, and it follows the model's
+    // query when that changes on its own (cleared as the search closes). Only such a change is
+    // copied back: a query that merely lags the typing (an older keystroke) must not undo the next.
+    val text = rememberTextFieldState(query)
+    val sent = remember { arrayOf(query) }
+    val onQueryChangeNow by rememberUpdatedState(onQueryChange)
+    LaunchedEffect(text) {
+        snapshotFlow { text.text.toString() }.collect {
+            sent[0] = it
+            onQueryChangeNow(it)
+        }
+    }
+    LaunchedEffect(query) {
+        if (query != sent[0] && query != text.text.toString()) text.setTextAndPlaceCursorAtEnd(query)
+        sent[0] = query
+    }
+    val acceptsNow by rememberUpdatedState(acceptsInput)
+    // Typing only: the clearing above is not input and goes through.
+    val dropWhileClosed = remember { InputTransformation { if (!acceptsNow) revertAllChanges() } }
+    val colors = SearchBarDefaults.colors()
+    Surface(
+        shape = SearchBarDefaults.inputFieldShape,
+        color = colors.containerColor,
+        contentColor = contentColorFor(colors.containerColor),
+        tonalElevation = SearchBarDefaults.TonalElevation,
+        shadowElevation = SearchBarDefaults.ShadowElevation,
         modifier = modifier
             .fillMaxWidth()
             .onGloballyPositioned { barCoords[0] = it }
@@ -1885,7 +1891,59 @@ private fun SearchField(
                     }
                 }
             },
-    ) {}
+    ) {
+        val scheme = MaterialTheme.colorScheme
+        BasicTextField(
+            state = text,
+            inputTransformation = dropWhileClosed,
+            lineLimits = TextFieldLineLimits.SingleLine,
+            textStyle = MaterialTheme.typography.bodyLarge.copy(color = scheme.onSurface),
+            cursorBrush = SolidColor(scheme.primary),
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+            onKeyboardAction = { onGo() },
+            modifier = Modifier
+                .fillMaxWidth()
+                .focusRequester(focusRequester)
+                .onFocusChanged { onFocused(it.isFocused) }
+                // Back reaches the keyboard first. A keyboard that is still coming up takes
+                // it to cancel itself, and the search never heard of it (it stayed open
+                // without a keyboard). So the search sees back first.
+                .onInterceptKeyBeforeSoftKeyboard { e ->
+                    e.key == Key.Back && onBackBeforeKeyboard()
+                },
+            decorator = { field ->
+                // Material's search field layout: icon 16dp in, text 12dp after it, a 48dp clear
+                // button 4dp from the end (16dp of room when there is none).
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.height(SearchBarDefaults.InputFieldHeight),
+                ) {
+                    Spacer(Modifier.width(16.dp))
+                    Icon(Icons.Filled.Search, contentDescription = null, tint = scheme.onSurface)
+                    Spacer(Modifier.width(12.dp))
+                    Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+                        if (text.text.isEmpty()) {
+                            Text(
+                                stringResource(R.string.search_placeholder),
+                                style = MaterialTheme.typography.bodyLarge,
+                                color = scheme.onSurfaceVariant,
+                                maxLines = 1,
+                            )
+                        }
+                        field()
+                    }
+                    if (text.text.isNotEmpty()) {
+                        IconButton(onClick = { text.clearText() }) {
+                            Icon(Icons.Filled.Close, contentDescription = "Clear", tint = scheme.onSurfaceVariant)
+                        }
+                        Spacer(Modifier.width(4.dp))
+                    } else {
+                        Spacer(Modifier.width(16.dp))
+                    }
+                }
+            },
+        )
+    }
 }
 
 private val IconSize = 40.dp
