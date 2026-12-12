@@ -57,6 +57,11 @@ class RecentsBlocker : AccessibilityService() {
             "com.android.launcher3",
         )
 
+        /** Whether this build includes the service at all (see -PrecentsBlocker in build.gradle.kts). */
+        fun isAvailable(context: Context): Boolean = runCatching {
+            context.packageManager.getServiceInfo(ComponentName(context, RecentsBlocker::class.java), 0)
+        }.isSuccess
+
         /** Whether the user has turned the blocker on. */
         fun isEnabled(context: Context): Boolean {
             val enabled = Settings.Secure.getString(

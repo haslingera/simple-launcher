@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Merged in only when building with -PrecentsBlocker=true. Play Protect blocks sideloaded
+     apps that declare an accessibility service, so the default build leaves it out. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application>
+        <!-- Optional: sends you home whenever the recents screen opens (Settings → Accessibility). -->
+        <service
+            android:name=".RecentsBlocker"
+            android:exported="false"
+            android:label="@string/blocker_label"
+            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+            <intent-filter>
+                <action android:name="android.accessibilityservice.AccessibilityService" />
+            </intent-filter>
+            <meta-data
+                android:name="android.accessibilityservice"
+                android:resource="@xml/recents_blocker" />
+        </service>
+    </application>
+</manifest>

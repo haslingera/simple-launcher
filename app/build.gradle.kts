@@ -35,6 +35,13 @@ android {
     buildFeatures {
         compose = true
     }
+
+    // "Block recents" (an accessibility service) is opt-in: Play Protect refuses to install
+    // sideloaded APKs that declare one. Build with -PrecentsBlocker=true to include it.
+    if (providers.gradleProperty("recentsBlocker").orNull == "true") {
+        sourceSets.getByName("debug").manifest.srcFile("src/recentsBlocker/AndroidManifest.xml")
+        sourceSets.getByName("release").manifest.srcFile("src/recentsBlocker/AndroidManifest.xml")
+    }
 }
 
 dependencies {

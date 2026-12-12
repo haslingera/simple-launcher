@@ -66,6 +66,10 @@ a tap, through the pause screen if the app has one. Long-press the home screen �
 Android keeps the recents screen even with another home app, and apps can't remove other
 apps from it. Simple Launcher includes an optional accessibility service, **Block recents**:
 turn it on under Settings → Accessibility (or long-press the home screen → Block recents).
+
+It is left out of the default build, because Google Play Protect refuses to install sideloaded
+APKs that declare an accessibility service. Build with `./gradlew assembleRelease -PrecentsBlocker=true`
+to include it, and install that APK with `adb install -r` (Play Protect does not block adb installs).
 Whenever the recents screen opens, it goes straight back home. It only looks at which app's
 window comes to the front, never at screen content. The quick sideways swipe along the
 bottom bar switches apps without showing recents, so that isn't blocked.

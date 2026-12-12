@@ -2158,6 +2158,7 @@ private fun SettingsDialog(
     onDismiss: () -> Unit,
 ) {
     val context = LocalContext.current
+    val blockerAvailable = remember { RecentsBlocker.isAvailable(context) }
     val blockerOn = remember { RecentsBlocker.isEnabled(context) }
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -2181,7 +2182,7 @@ private fun SettingsDialog(
                     modifier = Modifier.clip(MaterialTheme.shapes.medium)
                         .then(if (favourite != null) Modifier.clickable(onClick = onClearFavourite) else Modifier),
                 ) { Text(stringResource(R.string.favourite_title)) }
-                ListItem(
+                if (blockerAvailable) ListItem(
                     supportingContent = {
                         Text(stringResource(if (blockerOn) R.string.blocker_on else R.string.blocker_off))
                     },
