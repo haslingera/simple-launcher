@@ -1,13 +1,25 @@
 package dev.simplelauncher
 
+import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.MenuDefaults
+import androidx.compose.material3.DropdownMenuGroup
+import androidx.compose.material3.DropdownMenuPopup
+import androidx.compose.ui.window.PopupProperties
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.IntRect
+import androidx.compose.ui.window.PopupPositionProvider
+import androidx.compose.ui.window.Popup
 import android.text.format.DateFormat
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.material3.AlertDialog
 import androidx.compose.animation.core.spring
 import kotlin.math.pow
 import androidx.compose.ui.graphics.lerp
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.TextButton
 import androidx.compose.foundation.layout.PaddingValues
@@ -17,7 +29,6 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.CompositingStrategy
 import android.os.Build
 import android.view.HapticFeedbackConstants
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.ui.platform.LocalView
@@ -57,9 +68,6 @@ import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.systemGestures
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Search
@@ -67,11 +75,33 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
-import androidx.compose.material3.SearchBar
 import androidx.compose.material3.SearchBarDefaults
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
+import kotlin.math.sin
+import kotlin.math.cos
+import kotlin.math.PI
+import androidx.compose.foundation.Canvas
+import androidx.compose.animation.core.LinearOutSlowInEasing
+import kotlin.math.ceil
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.Button
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.material3.contentColorFor
+import androidx.compose.foundation.text.input.clearText
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
+import androidx.compose.foundation.text.input.rememberTextFieldState
+import androidx.compose.foundation.text.input.InputTransformation
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -96,6 +126,14 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onInterceptKeyBeforeSoftKeyboard
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.ui.platform.LocalViewConfiguration
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
@@ -120,7 +158,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.ui.unit.Dp
 import androidx.compose.foundation.gestures.Orientation
@@ -136,6 +173,8 @@ import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.animation.core.animate
 import kotlinx.coroutines.flow.first
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
+import android.os.SystemClock
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.animation.core.AnimationState
 import androidx.compose.animation.core.animateDecay
@@ -191,6 +230,8 @@ private val ShadeArmDistance = 96.dp
 /** Closing's last stretch: takes over from the keyboard at its speed and dips about 4-5% past home. */
 private val DipSpring = spring<Float>(dampingRatio = 0.47f, stiffness = 700f)
 private val BarSpring = spring<Float>(dampingRatio = 0.72f, stiffness = 516f)
+/** Taps outside the results this soon after opening don't close the search (a double tap on the bar). */
+private const val DOUBLE_TAP_MS = 400L
 
 /** Coming out of the search, the cards fade in over this last share of the keyboard's way down (from halfway). */
 private const val CARDS_FADE_IN = 0.5f
@@ -212,9 +253,12 @@ private val BarBlock = 80.dp
 /** Once the search is open, the bar is as wide as the result rows. */
 private val OpenInset = 12.dp
 
-/** Bento cards: weather takes this share of the row, screen time the rest. */
+/** Bento cards: weather takes at least this share of the row, more if its label needs it. */
 private val CardHeight = 84.dp
 private const val WEATHER_SHARE = 0.4f
+/** The least the screen time card keeps when weather grows: its value and "Screen time". */
+private val ScreenTimeMinWidth = 150.dp
+private val CardGap = 8.dp
 
 /**
  * How long an animation over [distanceDp] takes after a release at [velocityDpPerMs]: it carries
@@ -281,10 +325,11 @@ fun LauncherScreen(
 
     val query by vm.query.collectAsStateWithLifecycle()
     val results by vm.results.collectAsStateWithLifecycle()
+    val appTimes by vm.appTimes.collectAsStateWithLifecycle()
     val weather by vm.weather.collectAsStateWithLifecycle()
+    val appOpens by vm.appOpens.collectAsStateWithLifecycle()
     val engine by vm.engine.collectAsStateWithLifecycle()
     val screenTime by vm.screenTime.collectAsStateWithLifecycle()
-    val goalMinutes by vm.goalMinutes.collectAsStateWithLifecycle()
     var settingsOpen by remember { mutableStateOf(false) }
     // Whether our search field has focus, and whether the bar should still ride on the keyboard
     // after the search closed (until the keyboard is gone).
@@ -296,15 +341,23 @@ fun LauncherScreen(
     // The keyboard is on its way down (back, swipe down) while the search is still open: the
     // search only closes once the keyboard is gone, but the cards start popping in on the way.
     var keyboardLeaving by remember { mutableStateOf(false) }
-    var goalPickerOpen by remember { mutableStateOf(false) }
+    // Bumped by open(): the field takes focus and asks for the keyboard (see SearchContent).
+    var openSignal by remember { mutableIntStateOf(0) }
+    // When the search last opened: a tap right after is the second tap of a double tap on the
+    // bar (which has moved up by then), not a tap to close.
+    var openedAt by remember { mutableLongStateOf(0L) }
 
     // The engine picker: null = hidden, "" = opened from the home screen, else a search to run
     // once an engine is picked (first web search).
     var pickerFor by remember { mutableStateOf<String?>(null) }
 
+    // The pause screen's opacity: it fades in over whatever is on screen (usually the search).
+    val pauseVeil = remember { Animatable(0f) }
+
     val currentProgressCallback by rememberUpdatedState(onBackdropProgress)
     LaunchedEffect(Unit) {
-        snapshotFlow { progress.value.coerceIn(0f, 1f) }.collect { currentProgressCallback(it) }
+        // The pause screen is a solid surface too: the bar icons follow it like the search's.
+        snapshotFlow { maxOf(progress.value, pauseVeil.value).coerceIn(0f, 1f) }.collect { currentProgressCallback(it) }
     }
 
     // Screen time keeps counting while the launcher is visible.
@@ -350,6 +403,10 @@ fun LauncherScreen(
     val homeInset = BarGap + with(density) { navBarHeight.toDp() }
 
     fun open(durationMs: Int) {
+        // Already open (e.g. the tap that focused the field after the bar's own tap opened it).
+        if (searchOpen && !keyboardLeaving) return
+        openSignal++
+        openedAt = SystemClock.uptimeMillis()
         // The bar springs up to its spot on the keyboard (once the keyboard's height is known).
         if (restingKeyboard > 0f) scope.launch {
             // Start from where the bar is on screen (reopening mid-close must not jump).
@@ -395,11 +452,53 @@ fun LauncherScreen(
         if (!vm.searchWeb(chosen, text)) launching = false
     }
 
-    fun launchApp(app: AppEntry) {
-        if (launching) return
+    // An app that pauses before opening: the pause screen is up, with what to open after it.
+    var pausing by remember { mutableStateOf<PauseRequest?>(null) }
+
+    /** Opens [app] (or one of its shortcuts) at once, or after the pause if it has one. */
+    fun launchOrPause(app: AppEntry, go: () -> Boolean) {
+        if (launching || pausing != null) return
+        if (vm.isPaused(app)) {
+            vm.refreshScreenTime()
+            pausing = PauseRequest(app) {
+                launching = true
+                // Launched, the pause stays up until the app covers it (cleared on leaving);
+                // otherwise it goes now.
+                if (!go()) {
+                    launching = false
+                    pausing = null
+                    scope.launch { pauseVeil.snapTo(0f) }
+                }
+            }
+            // One motion: the keyboard starts down at once while the pause fades in quickly over
+            // the search; the pause's own layout follows the keyboard from there. The search
+            // itself (it doesn't follow this keyboard; see above) closes once covered: either
+            // way, what comes next is home or the app.
+            keyboard?.hide()
+            scope.launch {
+                pauseVeil.animateTo(1f, tween(PAUSE_FADE_IN_MS, easing = LinearOutSlowInEasing))
+                if (searchOpen) close(animate = false)
+            }
+            return
+        }
         launching = true
         // On success the search is cleared in onStop, once the app covers the launcher.
-        if (!vm.launch(app)) launching = false
+        if (!go()) launching = false
+    }
+
+    fun launchApp(app: AppEntry) = launchOrPause(app) { vm.launch(app) }
+
+    val appMenu = remember(vm) {
+        AppMenu(
+            shortcuts = vm::shortcuts,
+            shortcutIcon = vm::shortcutIcon,
+            onShortcut = { app, shortcut -> launchOrPause(app) { vm.startShortcut(shortcut) } },
+            onAppInfo = vm::openAppInfo,
+            canUninstall = vm::canUninstall,
+            onUninstall = vm::uninstall,
+            isPaused = vm::isPaused,
+            onTogglePause = vm::togglePause,
+        )
     }
 
     LaunchedEffect(resetSignal) {
@@ -415,6 +514,8 @@ fun LauncherScreen(
             pullAnim.snapTo(0f)
             armed = false
             forecastOpen = false
+            pausing = null
+            pauseVeil.snapTo(0f)
         }
     }
 
@@ -458,7 +559,8 @@ fun LauncherScreen(
             if (lastLive >= 0f && now > lastNanos && live < lastLive) speed = (live - lastLive) / ((now - lastNanos) / 1e9f)
             lastLive = live
             lastNanos = now
-            if (launching) return@collect
+            // Opening an app, or the pause before one: the keyboard goes, the search stays put.
+            if (launching || pausing != null) return@collect
             if (target > 0f && kotlin.math.abs(live - target) < 2f) settled = live
             if (settled <= 0f || progress.isRunning) return@collect
             val hiding = target <= 0f || live < settled * 0.85f
@@ -548,10 +650,13 @@ fun LauncherScreen(
         closingWithKeyboard = false
     }
 
-    // Only for our own field: coming home from an app whose keyboard was up, the system can
-    // briefly report that keyboard to the launcher too, which opened the search for a moment.
+    // Our keyboard coming up while the search is closed is a late request (the field asked
+    // for it, then the search closed before it arrived): send it away again. Opening the search
+    // for it reopened the search after a quick back. Every way of opening asks for the keyboard
+    // itself (see open()). Only our own field: coming home from an app whose keyboard was up,
+    // the system can briefly report that keyboard to the launcher too.
     LaunchedEffect(imeTargetBottom > 0) {
-        if (imeTargetBottom > 0 && !searchOpen && fieldFocused && !away) open(CLOSE_MS)
+        if (imeTargetBottom > 0 && !searchOpen && fieldFocused && !away) keyboard?.hide()
     }
 
     // Back without a keyboard on screen (with one, the keyboard hides first; see above).
@@ -575,7 +680,7 @@ fun LauncherScreen(
             .onSizeChanged { rootHeight = it.height.toFloat() }
             // Searching: a solid surface colour from the palette fades in over the wallpaper.
             .background(colors.surface.copy(alpha = progress.value.coerceIn(0f, 1f)))
-            // Long-press the home screen for the settings: web search engine and daily goal.
+            // Long-press the home screen for the settings (the web search engine).
             .pointerInput(searchOpen) {
                 if (searchOpen) return@pointerInput
                 detectTapGestures(onLongPress = {
@@ -697,7 +802,6 @@ fun LauncherScreen(
                         style = MaterialTheme.typography.bodyMedium,
                         color = colors.onSurfaceVariant,
                     )
-                    if (goalMinutes > 0) GoalProgress(ms, goalMinutes)
                 }
             }
         }
@@ -742,6 +846,22 @@ fun LauncherScreen(
                 fieldFocused = focused
                 if (focused && !searchOpen) open(CLOSE_MS)
             },
+            openSignal = openSignal,
+            // A tap on the bar opens the search, also while it is closing (the keyboard turns
+            // around and the bar springs back up from where it is).
+            onBarTap = { if (!searchOpen || keyboardLeaving) open(CLOSE_MS) },
+            onBackBeforeKeyboard = {
+                // Only while the keyboard is not at rest: at rest it slides down on back and the
+                // search follows it (see above). Coming up or still on its way down, it would
+                // take back for itself (cancelling its slide-in), so the search closes now.
+                val atRest = imeTargetNow > 0f && kotlin.math.abs(liveImeNow - imeTargetNow) < 2f
+                if (searchOpen && !atRest) {
+                    close()
+                    true
+                } else {
+                    false
+                }
+            },
             sheetModifier = Modifier.graphicsLayer {
                 // The bar rides on the keyboard itself: the keyboard can start well after our own
                 // animation, and a bar driven by our animation ran ahead, then dropped back onto
@@ -754,16 +874,22 @@ fun LauncherScreen(
             },
             query = query,
             results = results,
+            appTimes = appTimes,
             cachedIcon = vm::cachedIcon,
             loadIcon = vm::icon,
-            onQueryChange = vm::setQuery,
+            // Keys tapped on a keyboard that is still sliding away belong to no search.
+            onQueryChange = { if (searchOpen) vm.setQuery(it) },
             onLaunch = ::launchApp,
-            onAppInfo = vm::openAppInfo,
+            appMenu = appMenu,
             engine = engine,
             onSearchWeb = ::searchTheWeb,
             onDismiss = { velocityDpPerMs ->
-                if (velocityDpPerMs == null) close()
-                else close(durationFor(velocityDpPerMs, openBottom / density.density))
+                when {
+                    velocityDpPerMs != null -> close(durationFor(velocityDpPerMs, openBottom / density.density))
+                    // The second tap of a double tap on the bar, which has moved up by then.
+                    SystemClock.uptimeMillis() - openedAt < DOUBLE_TAP_MS -> Unit
+                    else -> close()
+                }
             },
         )
 
@@ -796,23 +922,48 @@ fun LauncherScreen(
         )
     }
 
+    fun dontOpen() {
+        if (pausing == null) return
+        scope.launch {
+            pauseVeil.animateTo(0f, tween(PAUSE_FADE_MS, easing = Emphasized))
+            pausing = null
+        }
+    }
+    BackHandler(enabled = pausing != null) { dontOpen() }
+
+    pausing?.let { request ->
+        val pkg = request.app.component.packageName
+        PauseScreen(
+            veil = { pauseVeil.value },
+            app = request.app,
+            icon = vm.cachedIcon(request.app),
+            // Null without usage access: then the screen just doesn't say.
+            usage = appTimes?.let { times ->
+                val opens = appOpens?.get(pkg) ?: 0
+                val ms = times[pkg] ?: 0L
+                if (opens == 0) {
+                    stringResource(R.string.pause_not_opened)
+                } else if (ms < 60_000) {
+                    // "0m today" says nothing: under a minute, only how often.
+                    pluralStringResource(R.plurals.pause_opened_today, opens, opens)
+                } else {
+                    stringResource(
+                        R.string.pause_usage,
+                        formatDuration(ms),
+                        pluralStringResource(R.plurals.pause_opened, opens, opens),
+                    )
+                }
+            },
+            onDontOpen = ::dontOpen,
+            onOpen = request.go,
+        )
+    }
+
     if (settingsOpen) {
         SettingsDialog(
             engine = engine,
-            goalMinutes = goalMinutes,
             onEngine = { settingsOpen = false; pickerFor = "" },
-            onGoal = { settingsOpen = false; goalPickerOpen = true },
             onDismiss = { settingsOpen = false },
-        )
-    }
-    if (goalPickerOpen) {
-        OptionPicker(
-            title = stringResource(R.string.goal_title),
-            options = GoalOptions,
-            label = { if (it == 0) stringResource(R.string.goal_off) else formatDuration(it * 60_000L) },
-            selected = goalMinutes,
-            onPick = { vm.setGoal(it); goalPickerOpen = false },
-            onDismiss = { goalPickerOpen = false },
         )
     }
 
@@ -874,7 +1025,9 @@ private fun BentoCards(
 ) {
     val locale = Locale.getDefault()
     fun Modifier.popIn(@Suppress("UNUSED_PARAMETER") i: Int) = graphicsLayer { alpha = visible() }
-    Row(modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    BoxWithConstraints(modifier.fillMaxWidth()) {
+    val cards = maxWidth - CardGap
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(CardGap)) {
         BentoCard(
             value = weather?.let { "${it.temperature}${it.unit}" } ?: "–",
             label = when {
@@ -885,7 +1038,11 @@ private fun BentoCards(
             icon = weatherIcon(weather),
             enabled = enabled,
             onClick = onWeather,
-            modifier = Modifier.weight(WEATHER_SHARE).popIn(0),
+            // As wide as its label needs ("Partly cloudy"), never narrower than its share and
+            // never squeezing screen time below its own.
+            modifier = Modifier
+                .widthIn(min = cards * WEATHER_SHARE, max = maxOf(cards * WEATHER_SHARE, cards - ScreenTimeMinWidth))
+                .popIn(0),
         )
         BentoCard(
             value = screenTime?.let(::formatDuration) ?: "–",
@@ -893,8 +1050,9 @@ private fun BentoCards(
             icon = R.drawable.ic_hourglass,
             enabled = enabled,
             onClick = onScreenTime,
-            modifier = Modifier.weight(1f - WEATHER_SHARE).popIn(1),
+            modifier = Modifier.weight(1f).popIn(1),
         )
+    }
     }
 }
 
@@ -911,27 +1069,27 @@ private fun BentoCard(value: String, label: String, icon: Int, enabled: Boolean,
     ) {
         Column(
             // A little more room below: the big value on top already carries extra line height.
-            Modifier.fillMaxSize().padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 16.dp),
+            Modifier.fillMaxHeight().padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 16.dp),
             verticalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterVertically),
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    value,
-                    color = colors.onSurface,
-                    style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Bold, lineHeight = 32.sp),
-                    maxLines = 1,
-                    modifier = Modifier.weight(1f),
-                )
-                Icon(painterResource(icon), contentDescription = null, tint = colors.onSurfaceVariant, modifier = Modifier.size(24.dp))
-            }
-            // Same weight and letter spacing as the search bar's text (bodyLarge), at label size.
             Text(
-                label,
-                style = MaterialTheme.typography.bodyLarge.copy(fontSize = MaterialTheme.typography.labelLarge.fontSize, lineHeight = 20.sp),
-                color = colors.onSurfaceVariant,
+                value,
+                color = colors.onSurface,
+                style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Bold, lineHeight = 32.sp),
                 maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
             )
+            // The icon leads the label, at the label's size and weight (Material Symbols, weight 400).
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Icon(painterResource(icon), contentDescription = null, tint = colors.onSurfaceVariant, modifier = Modifier.size(18.dp))
+                // Same weight and letter spacing as the search bar's text (bodyLarge), at label size.
+                Text(
+                    label,
+                    style = MaterialTheme.typography.bodyLarge.copy(fontSize = MaterialTheme.typography.labelLarge.fontSize, lineHeight = 20.sp),
+                    color = colors.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
         }
     }
 }
@@ -1010,14 +1168,22 @@ private fun SearchContent(
     listAlpha: () -> Float,
     barInset: Dp,
     onFieldFocused: (Boolean) -> Unit,
+    /** Bumped by every request to open (or reopen) the search: the field takes focus and the keyboard comes up. */
+    openSignal: Int,
+    /** A tap on the bar, whatever the field's focus. */
+    onBarTap: () -> Unit,
+    /** The back key, before the keyboard sees it. True if it was handled. */
+    onBackBeforeKeyboard: () -> Boolean,
     sheetModifier: Modifier,
     query: String,
     results: List<AppEntry>,
+    /** Today's time in each app (ms, by package; null without usage access); the top match shows its own at the row's end. */
+    appTimes: Map<String, Long>?,
     cachedIcon: (AppEntry) -> ImageBitmap?,
     loadIcon: suspend (AppEntry, Int) -> ImageBitmap?,
     onQueryChange: (String) -> Unit,
     onLaunch: (AppEntry) -> Unit,
-    onAppInfo: (AppEntry) -> Unit,
+    appMenu: AppMenu,
     engine: SearchEngine?,
     onSearchWeb: () -> Unit,
     /** Called with the swipe's downward speed in dp/ms, or null for a tap or key. */
@@ -1027,22 +1193,18 @@ private fun SearchContent(
     val keyboard = LocalSoftwareKeyboardController.current
     val focusManager = LocalFocusManager.current
     val imeShowingNow by rememberUpdatedState(imeShowing)
-    LaunchedEffect(open) {
-        if (open) {
-            // Focusing the field brings the keyboard up by itself. Asking for it again can
-            // restart its slide-in (a jump), so don't.
-            focus.requestFocus()
-            // But reopened right after closing, the field may still hold its focus, and then
-            // nothing brings the keyboard back (the search sat open without one). If no
-            // keyboard has started coming up after a moment, focus the field afresh.
-            repeat(3) {
-                delay(300)
-                if (imeShowingNow) return@LaunchedEffect
-                focusManager.clearFocus(force = true)
-                focus.requestFocus()
-                keyboard?.show()
-            }
-        }
+    val openNow by rememberUpdatedState(open)
+    var hasFocus by remember { mutableStateOf(false) }
+    LaunchedEffect(openSignal) {
+        if (openSignal == 0) return@LaunchedEffect
+        // Focusing the field brings the keyboard up by itself. But the field may still hold its
+        // focus from a moment ago (reopening while it was closing): then only asking for the
+        // keyboard brings it back, and asking reverses a keyboard that is on its way down.
+        if (hasFocus) keyboard?.show() else focus.requestFocus()
+        // A request the system dropped: ask once more, without touching the focus (dropping and
+        // retaking it made the keyboard jump between layouts).
+        delay(500)
+        if (openNow && !imeShowingNow) keyboard?.show()
     }
     // Let go of the field only once the keyboard is fully gone (dropping it earlier made the
     // keyboard jump), so the next tap on the bar opens the search again.
@@ -1120,12 +1282,13 @@ private fun SearchContent(
                     open = open,
                     query = query,
                     results = results,
+                    appTimes = appTimes,
                     engine = engine,
                     rowsBottom = listHeight,
                     cachedIcon = cachedIcon,
                     loadIcon = loadIcon,
                     onLaunch = onLaunch,
-                    onAppInfo = onAppInfo,
+                    appMenu = appMenu,
                     onSearchWeb = onSearchWeb,
                     modifier = Modifier
                         .fillMaxWidth()
@@ -1158,12 +1321,15 @@ private fun SearchContent(
                 SearchField(
                     query = query,
                     onQueryChange = onQueryChange,
+                    acceptsInput = open,
                     onGo = {
                         val top = results.firstOrNull()
                         if (top != null) onLaunch(top) else if (query.isNotBlank()) onSearchWeb()
                     },
                     focusRequester = focus,
-                    onFocused = onFieldFocused,
+                    onFocused = { hasFocus = it; onFieldFocused(it) },
+                    onTap = onBarTap,
+                    onBackBeforeKeyboard = onBackBeforeKeyboard,
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
                         .padding(start = barInset, end = barInset, bottom = BarGap),
@@ -1189,17 +1355,22 @@ private fun StackedResults(
     open: Boolean,
     query: String,
     results: List<AppEntry>,
+    appTimes: Map<String, Long>?,
     engine: SearchEngine?,
     rowsBottom: Dp,
     cachedIcon: (AppEntry) -> ImageBitmap?,
     loadIcon: suspend (AppEntry, Int) -> ImageBitmap?,
     onLaunch: (AppEntry) -> Unit,
-    onAppInfo: (AppEntry) -> Unit,
+    appMenu: AppMenu,
     onSearchWeb: () -> Unit,
     modifier: Modifier,
 ) {
     val density = LocalDensity.current
     val scope = rememberCoroutineScope()
+    // The app whose long-press menu is open (by key), with its shortcuts, loaded before it opens.
+    var menuFor by remember { mutableStateOf<Pair<String, List<AppShortcut>>?>(null) }
+    // The keyboard is out of the menu's reach: typing (or the search closing) closes the menu.
+    LaunchedEffect(query, open) { menuFor = null }
     val colors = MaterialTheme.colorScheme
     val showWeb = query.isNotBlank()
     val count = results.size + if (showWeb) 1 else 0
@@ -1296,6 +1467,12 @@ private fun StackedResults(
                         engine?.label ?: stringResource(R.string.the_web),
                         query.trim(),
                     ),
+                    // Only on the highlighted top match (the one Enter opens), and only with usage
+                    // access. Under a minute counts as not used ("0m" would read oddly).
+                    time = if (app == null || i != 0 || appTimes == null) null else {
+                        appTimes[app.component.packageName]?.takeIf { it >= 60_000 }?.let(::formatDuration)
+                            ?: stringResource(R.string.not_used_today)
+                    },
                     // The top match is highlighted (Enter opens it); the web row only when no app matches.
                     isDefault = i == 0,
                     unfolded = { unfolded(i) },
@@ -1317,7 +1494,11 @@ private fun StackedResults(
                             else -> onSearchWeb()
                         }
                     },
-                    onLongClick = { if (app != null && unfolded(i) >= 1f) onAppInfo(app) },
+                    onLongClick = {
+                        if (app != null && unfolded(i) >= 1f) {
+                            scope.launch { menuFor = app.key to appMenu.shortcuts(app) }
+                        }
+                    },
                     modifier = Modifier.zIndex((count - i).toFloat()),
                 ) {
                     if (app != null) {
@@ -1326,6 +1507,14 @@ private fun StackedResults(
                             if (value == null) value = loadIcon(app, iconPx)
                         }
                         icon?.let { Image(it, contentDescription = null, modifier = Modifier.size(IconSize)) }
+                        val open = menuFor?.takeIf { it.first == app.key }
+                        AppMenuPopup(
+                            app = app,
+                            shortcuts = open?.second.orEmpty(),
+                            expanded = open != null,
+                            menu = appMenu,
+                            onDismiss = { menuFor = null },
+                        )
                     } else {
                         Box(
                             Modifier
@@ -1366,6 +1555,8 @@ private fun StackedResults(
 @Composable
 private fun StackRow(
     label: String,
+    /** Today's time in the app, at the row's right end; null for none. */
+    time: String?,
     isDefault: Boolean,
     unfolded: () -> Float,
     depth: () -> Float,
@@ -1432,11 +1623,31 @@ private fun StackRow(
             overflow = TextOverflow.Ellipsis,
             // The name comes in late, once the row is nearly out of the stack (so it never runs
             // into "N more"), or straight away for the last row on its own.
-            modifier = Modifier.graphicsLayer {
-                val late = ((unfolded() - 0.6f) / 0.4f).coerceIn(0f, 1f)
-                alpha = maxOf(late * late, solo())
-            },
+            modifier = Modifier
+                .weight(1f)
+                .graphicsLayer {
+                    val late = ((unfolded() - 0.6f) / 0.4f).coerceIn(0f, 1f)
+                    alpha = maxOf(late * late, solo())
+                },
         )
+        if (time != null) {
+            Spacer(Modifier.width(12.dp))
+            // Only on a full row, not on the last folded one showing small with its name.
+            Text(
+                time,
+                style = MaterialTheme.typography.bodyLarge.copy(fontSize = MaterialTheme.typography.labelLarge.fontSize),
+                color = if (isDefault) colors.onSecondaryContainer.copy(alpha = 0.7f) else colors.onSurfaceVariant,
+                maxLines = 1,
+                // 22dp to the row's end in all (with its 16dp): about the space above and below
+                // the digits in the 56dp row, so the time sits evenly in the pill's round end.
+                modifier = Modifier
+                    .padding(end = 6.dp)
+                    .graphicsLayer {
+                        val late = ((unfolded() - 0.6f) / 0.4f).coerceIn(0f, 1f)
+                        alpha = late * late
+                    },
+            )
+        }
     }
 }
 
@@ -1483,6 +1694,289 @@ private fun AppRow(
             overflow = TextOverflow.Ellipsis,
         )
     }
+}
+
+/** What an app's long-press menu can do. */
+class AppMenu(
+    val shortcuts: suspend (AppEntry) -> List<AppShortcut>,
+    val shortcutIcon: suspend (AppShortcut, Int) -> ImageBitmap?,
+    val onShortcut: (AppEntry, AppShortcut) -> Unit,
+    val onAppInfo: (AppEntry) -> Unit,
+    val canUninstall: (AppEntry) -> Boolean,
+    val onUninstall: (AppEntry) -> Unit,
+    val isPaused: (AppEntry) -> Boolean,
+    val onTogglePause: (AppEntry) -> Unit,
+)
+
+/** An app waiting on the pause screen, and what opens it once the user still wants it. */
+private class PauseRequest(val app: AppEntry, val go: () -> Unit)
+
+/** How long the pause lasts (one sec's study used 10 seconds). */
+private const val PAUSE_MS = 10_000
+private val ButtonHeight = 56.dp
+private val FlowerSize = 168.dp
+/** The flower and its words fade in and out over this long. */
+private const val BREATH_FADE_MS = 600f
+/** The petals' smallest size, as a share of their full size: they fade rather than shrink away. */
+private const val PETAL_MIN_SCALE = 0.45f
+/** How long the pause screen takes to fade in over the search (and out to home). */
+private const val PAUSE_FADE_MS = 250
+/** How long the pause takes to cover the search: quick, while the keyboard is on its way down. */
+private const val PAUSE_FADE_IN_MS = 150
+/** The buttons fade in over this last share of the keyboard's way down. */
+private const val BUTTONS_FADE_SPAN = 0.4f
+
+/**
+ * The pause before opening an app the user marked: a countdown, today's use of the app, and
+ * a way out. "Don't open" is the main action throughout; opening waits for the countdown.
+ * Back (or a tap outside, there is none) counts as not opening.
+ */
+@Composable
+private fun PauseScreen(
+    veil: () -> Float,
+    app: AppEntry,
+    icon: ImageBitmap?,
+    usage: String?,
+    onDontOpen: () -> Unit,
+    onOpen: () -> Unit,
+) {
+    val progress = remember { Animatable(0f) }
+    LaunchedEffect(Unit) { progress.animateTo(1f, tween(PAUSE_MS, easing = LinearEasing)) }
+    val done = progress.value >= 1f
+    val secondsLeft = ceil((1f - progress.value) * PAUSE_MS / 1000f).toInt()
+    val colors = MaterialTheme.colorScheme
+    val type = MaterialTheme.typography
+    // A layer in the launcher's own window (not a dialog, whose window would pop in on top):
+    // it fades in over the search, and nothing under it takes a touch.
+    run {
+        val edge = BarGap + with(LocalDensity.current) { WindowInsets.navigationBars.getBottom(this).toDp() }
+        Surface(
+            color = colors.surface,
+            modifier = Modifier
+                .fillMaxSize()
+                .graphicsLayer { alpha = veil() }
+                .pointerInput(Unit) {
+                    awaitEachGesture {
+                        // After the buttons (children see a touch first): everything else stops here.
+                        awaitFirstDown(requireUnconsumed = false).consume()
+                        while (true) {
+                            val event = awaitPointerEvent()
+                            event.changes.forEach { it.consume() }
+                            if (event.changes.none { it.pressed }) break
+                        }
+                    }
+                },
+        ) {
+            // The countdown sits centred in the room the keyboard leaves and follows it down as
+            // it slides away (the search closes under this screen once it's up); then, with
+            // the keyboard gone, the buttons fade in below it.
+            val density = LocalDensity.current
+            val ime = WindowInsets.ime.getBottom(density)
+            val buttonsBlock = with(density) { (ButtonHeight * 2 + 8.dp + edge).roundToPx() }
+            // The buttons fade in over the keyboard's last stretch, so they arrive with it.
+            val startIme = remember { ime }
+            val buttonsAlpha = if (startIme <= 0) 1f else ((BUTTONS_FADE_SPAN - ime.toFloat() / startIme) / BUTTONS_FADE_SPAN).coerceIn(0f, 1f)
+            Box(Modifier.fillMaxSize().statusBarsPadding()) {
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(top = BarGap, start = edge, end = edge)
+                        .padding(bottom = with(density) { maxOf(ime, buttonsBlock).toDp() }),
+                ) {
+                    Box(Modifier.size(64.dp)) {
+                        icon?.let { Image(it, contentDescription = null, modifier = Modifier.size(64.dp)) }
+                    }
+                    Spacer(Modifier.height(16.dp))
+                    Text(
+                        stringResource(R.string.pause_title, app.label),
+                        style = type.headlineSmall,
+                        color = colors.onSurface,
+                        textAlign = TextAlign.Center,
+                    )
+                    if (usage != null) {
+                        Spacer(Modifier.height(4.dp))
+                        Text(usage, style = type.bodyLarge, color = colors.onSurfaceVariant, textAlign = TextAlign.Center)
+                    }
+                    Spacer(Modifier.height(40.dp))
+                    // One slow breath over the pause, 5 s in and 5 s out, as one fluid motion: six
+                    // soft petals in the theme's main colour (grey on a monochrome theme) grow and
+                    // open into a flower, then close again, turning one way throughout. The
+                    // flower fades in with "Breathe in" and out with "Breathe out", already
+                    // moving; it never shrinks to a dot. The seconds are on the Open button.
+                    val elapsedMs = progress.value * PAUSE_MS
+                    val breath = (1f - cos(2f * PI.toFloat() * progress.value)) / 2f
+                    val grow = PETAL_MIN_SCALE + (1f - PETAL_MIN_SCALE) * (1f - (1f - breath).pow(3))
+                    val open = breath.pow(1.5f)
+                    val spin = progress.value * 2f * PI.toFloat() / 3f
+                    fun fade(from: Float, to: Float) =
+                        minOf((elapsedMs - from) / BREATH_FADE_MS, (to - elapsedMs) / BREATH_FADE_MS).coerceIn(0f, 1f)
+                    val half = PAUSE_MS / 2f
+                    val flowerAlpha = fade(0f, PAUSE_MS.toFloat())
+                    val petal = colors.primary.copy(alpha = 0.2f * flowerAlpha)
+                    Canvas(Modifier.size(FlowerSize)) {
+                        // Petals overlap past the centre even fully open: no hole in the middle.
+                        val distance = (40f * open).dp.toPx()
+                        val radius = ((24f + 20f * open) * grow).dp.toPx()
+                        repeat(6) { i ->
+                            val angle = i * PI.toFloat() / 3f + spin
+                            drawCircle(petal, radius, center + Offset(distance * cos(angle), distance * sin(angle)))
+                        }
+                    }
+                    Spacer(Modifier.height(16.dp))
+                    Box(Modifier.height(32.dp), contentAlignment = Alignment.Center) {
+                        Text(
+                            stringResource(R.string.pause_breathe_in),
+                            style = type.titleMedium,
+                            color = colors.onSurface,
+                            modifier = Modifier.graphicsLayer { alpha = fade(0f, half) },
+                        )
+                        Text(
+                            stringResource(R.string.pause_breathe_out),
+                            style = type.titleMedium,
+                            color = colors.onSurface,
+                            modifier = Modifier.graphicsLayer { alpha = fade(half, PAUSE_MS.toFloat()) },
+                        )
+                    }
+                }
+                // As on the home screen: the side margin is the gap from the buttons to the
+                // bottom of the screen (navigation bar included), so they sit evenly in the corner.
+                Column(
+                    Modifier
+                        .align(Alignment.BottomCenter)
+                        .padding(start = edge, end = edge, bottom = edge)
+                        .graphicsLayer { alpha = buttonsAlpha },
+                ) {
+                    Button(onClick = onDontOpen, modifier = Modifier.fillMaxWidth().height(ButtonHeight)) {
+                        Text(stringResource(R.string.pause_dont_open), style = type.titleMedium)
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    FilledTonalButton(onClick = onOpen, enabled = done, modifier = Modifier.fillMaxWidth().height(ButtonHeight)) {
+                        Text(
+                            if (done) stringResource(R.string.pause_open) else stringResource(R.string.pause_open_in, secondsLeft),
+                            style = type.titleMedium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * The long-press menu, as other launchers have it: the app's shortcuts in one group, then App
+ * info and Uninstall (not for system apps) in another. Material 3's expressive menu, unstyled.
+ * It opens at the row's icon.
+ */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun AppMenuPopup(
+    app: AppEntry,
+    shortcuts: List<AppShortcut>,
+    expanded: Boolean,
+    menu: AppMenu,
+    onDismiss: () -> Unit,
+) {
+    val iconPx = with(LocalDensity.current) { MenuIconSize.roundToPx() }
+    val canUninstall = menu.canUninstall(app)
+    val groups = if (shortcuts.isEmpty()) 1 else 2
+    // The menu can't take focus (see below), so on its own a tap outside it would also reach
+    // whatever is under the finger: a row, the bar, the space that closes the search. A clear
+    // layer over the whole screen, under the menu, takes such a tap and only closes the menu.
+    if (expanded) {
+        Popup(
+            popupPositionProvider = WholeWindow,
+            properties = PopupProperties(focusable = false, clippingEnabled = false),
+        ) {
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .pointerInput(Unit) {
+                        awaitEachGesture {
+                            awaitFirstDown(requireUnconsumed = false).consume()
+                            onDismiss()
+                            // The rest of the gesture (a drag, say) goes nowhere either.
+                            while (true) {
+                                val event = awaitPointerEvent()
+                                event.changes.forEach { it.consume() }
+                                if (event.changes.none { it.pressed }) break
+                            }
+                        }
+                    },
+            )
+        }
+    }
+    DropdownMenuPopup(
+        expanded = expanded,
+        onDismissRequest = onDismiss,
+        // Not focusable: taking the focus from the search field would drop the keyboard, and
+        // with it the whole search. A tap outside still closes the menu.
+        properties = PopupProperties(focusable = false),
+    ) {
+        if (shortcuts.isNotEmpty()) {
+            DropdownMenuGroup(shapes = MenuDefaults.groupShape(0, groups)) {
+                shortcuts.forEachIndexed { i, shortcut ->
+                    val icon by produceState<ImageBitmap?>(null, shortcut.key) { value = menu.shortcutIcon(shortcut, iconPx) }
+                    DropdownMenuItem(
+                        onClick = { onDismiss(); menu.onShortcut(app, shortcut) },
+                        text = { Text(shortcut.label, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                        shape = MenuDefaults.itemShape(i, shortcuts.size).shape,
+                        leadingIcon = {
+                            Box(Modifier.size(MenuIconSize)) {
+                                icon?.let { Image(it, contentDescription = null, modifier = Modifier.size(MenuIconSize)) }
+                            }
+                        },
+                    )
+                }
+            }
+            Spacer(Modifier.height(MenuDefaults.GroupSpacing))
+        }
+        val actions = if (canUninstall) 3 else 2
+        val paused = menu.isPaused(app)
+        DropdownMenuGroup(shapes = MenuDefaults.groupShape(groups - 1, groups)) {
+            DropdownMenuItem(
+                onClick = { onDismiss(); menu.onTogglePause(app) },
+                text = { Text(stringResource(R.string.pause_before_opening)) },
+                shape = MenuDefaults.itemShape(0, actions).shape,
+                leadingIcon = { Icon(painterResource(R.drawable.ic_hourglass), contentDescription = null, modifier = Modifier.size(24.dp)) },
+                trailingContent = if (paused) {
+                    { Icon(Icons.Filled.Check, contentDescription = null) }
+                } else {
+                    null
+                },
+            )
+            DropdownMenuItem(
+                onClick = { onDismiss(); menu.onAppInfo(app) },
+                text = { Text(stringResource(R.string.app_info)) },
+                shape = MenuDefaults.itemShape(1, actions).shape,
+                leadingIcon = { Icon(Icons.Outlined.Info, contentDescription = null) },
+            )
+            if (canUninstall) {
+                DropdownMenuItem(
+                    onClick = { onDismiss(); menu.onUninstall(app) },
+                    text = { Text(stringResource(R.string.uninstall)) },
+                    shape = MenuDefaults.itemShape(2, actions).shape,
+                    leadingIcon = { Icon(Icons.Outlined.Delete, contentDescription = null) },
+                )
+            }
+        }
+    }
+}
+
+private val MenuIconSize = 24.dp
+private val BarLetterSpacing = 0.25.sp
+
+/** Puts a popup at the window's top left, whatever it's anchored to (for a full-screen layer). */
+private object WholeWindow : PopupPositionProvider {
+    override fun calculatePosition(
+        anchorBounds: IntRect,
+        windowSize: IntSize,
+        layoutDirection: LayoutDirection,
+        popupContentSize: IntSize,
+    ) = IntOffset.Zero
 }
 
 /** "Search <engine> for "…"": opens the browser on the chosen engine (asks which, the first time). */
@@ -1533,8 +2027,6 @@ private fun SearchEnginePicker(
     onDismiss: () -> Unit,
 ) = OptionPicker(title, SearchEngine.entries, { it.label }, current, onPick, onDismiss)
 
-private val GoalOptions = listOf(0, 60, 90, 120, 150, 180, 240, 300)
-
 /** Material 3 single-choice dialog. */
 @Composable
 private fun <T> OptionPicker(
@@ -1571,13 +2063,11 @@ private fun <T> OptionPicker(
     )
 }
 
-/** Long-press settings: the search engine and the daily screen-time goal. */
+/** Long-press settings: the web search engine, and blocking recents. */
 @Composable
 private fun SettingsDialog(
     engine: SearchEngine?,
-    goalMinutes: Int,
     onEngine: () -> Unit,
-    onGoal: () -> Unit,
     onDismiss: () -> Unit,
 ) {
     val context = LocalContext.current
@@ -1588,21 +2078,11 @@ private fun SettingsDialog(
         text = {
             Column {
                 ListItem(
-                    headlineContent = { Text(stringResource(R.string.engine_title)) },
                     supportingContent = { Text(engine?.label ?: stringResource(R.string.not_set)) },
                     colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                     modifier = Modifier.clip(MaterialTheme.shapes.medium).clickable(onClick = onEngine),
-                )
+                ) { Text(stringResource(R.string.engine_title)) }
                 ListItem(
-                    headlineContent = { Text(stringResource(R.string.goal_title)) },
-                    supportingContent = {
-                        Text(if (goalMinutes == 0) stringResource(R.string.goal_off) else formatDuration(goalMinutes * 60_000L))
-                    },
-                    colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                    modifier = Modifier.clip(MaterialTheme.shapes.medium).clickable(onClick = onGoal),
-                )
-                ListItem(
-                    headlineContent = { Text(stringResource(R.string.blocker_title)) },
                     supportingContent = {
                         Text(stringResource(if (blockerOn) R.string.blocker_on else R.string.blocker_off))
                     },
@@ -1615,79 +2095,143 @@ private fun SettingsDialog(
                             )
                         }
                     },
-                )
+                ) { Text(stringResource(R.string.blocker_title)) }
             }
         },
         confirmButton = { TextButton(onClick = onDismiss) { Text(stringResource(android.R.string.ok)) } },
     )
 }
 
-/** Under the screen time while searching: a thin bar and how much is left of (or over) the goal. */
-@Composable
-private fun GoalProgress(usedMs: Long, goalMinutes: Int) {
-    val colors = MaterialTheme.colorScheme
-    val goalMs = goalMinutes * 60_000L
-    val over = usedMs > goalMs
-    Spacer(Modifier.height(16.dp))
-    LinearProgressIndicator(
-        progress = { (usedMs.toFloat() / goalMs).coerceIn(0f, 1f) },
-        modifier = Modifier.width(160.dp).height(4.dp),
-        color = colors.primary,
-        trackColor = colors.surfaceContainerHighest,
-        strokeCap = StrokeCap.Round,
-        gapSize = 0.dp,
-        drawStopIndicator = {},
-    )
-    Spacer(Modifier.height(8.dp))
-    val goal = formatDuration(goalMs)
-    Text(
-        if (over) stringResource(R.string.goal_over, formatDuration(usedMs - goalMs), goal)
-        else stringResource(R.string.goal_left, formatDuration(goalMs - usedMs), goal),
-        style = MaterialTheme.typography.labelLarge,
-        color = if (over) colors.primary else colors.onSurfaceVariant,
-    )
-}
-
-/** The Material 3 search bar (collapsed), with its standard leading search icon. */
-@OptIn(ExperimentalMaterial3Api::class)
+/**
+ * The search bar: a text field drawn like Material 3's collapsed search bar (its surface, sizes
+ * and colours).
+ *
+ * Not Material's SearchBar: its current version is a button that expands into Material's own
+ * search screen and results (collapsed, it turns the keyboard off; its field expands on a tap and
+ * drops focus on collapse), while ours types in place, under our own results.
+ */
+@OptIn(ExperimentalMaterial3Api::class, androidx.compose.ui.ExperimentalComposeUiApi::class)
 @Composable
 private fun SearchField(
     query: String,
     onQueryChange: (String) -> Unit,
+    /** False while the search is closed: keys tapped on a keyboard still sliding away go nowhere. */
+    acceptsInput: Boolean,
     onGo: () -> Unit,
     focusRequester: FocusRequester,
     onFocused: (Boolean) -> Unit,
+    onTap: () -> Unit,
+    onBackBeforeKeyboard: () -> Boolean,
     modifier: Modifier = Modifier,
 ) {
-    SearchBar(
-        inputField = {
-            SearchBarDefaults.InputField(
-                query = query,
-                onQueryChange = onQueryChange,
-                onSearch = { onGo() },
-                expanded = false,
-                onExpandedChange = {},
-                placeholder = { Text(stringResource(R.string.search_placeholder)) },
-                leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
-                trailingIcon = if (query.isNotEmpty()) {
-                    {
-                        IconButton(onClick = { onQueryChange("") }) {
-                            Icon(Icons.Filled.Close, contentDescription = "Clear")
+    val slop = LocalViewConfiguration.current.touchSlop
+    // Where the bar is on screen right now, to tell a tap from a drag by the finger's movement on
+    // screen: the bar itself may be sliding under a finger that holds still.
+    val barCoords = remember { arrayOfNulls<LayoutCoordinates>(1) }
+    fun onScreen(p: Offset): Offset = barCoords[0]?.takeIf { it.isAttached }?.localToRoot(p) ?: p
+    // The field keeps its own text; the model's query follows it, and it follows the model's
+    // query when that changes on its own (cleared as the search closes). Only such a change is
+    // copied back: a query that merely lags the typing (an older keystroke) must not undo the next.
+    val text = rememberTextFieldState(query)
+    val sent = remember { arrayOf(query) }
+    val onQueryChangeNow by rememberUpdatedState(onQueryChange)
+    LaunchedEffect(text) {
+        snapshotFlow { text.text.toString() }.collect {
+            sent[0] = it
+            onQueryChangeNow(it)
+        }
+    }
+    LaunchedEffect(query) {
+        if (query != sent[0] && query != text.text.toString()) text.setTextAndPlaceCursorAtEnd(query)
+        sent[0] = query
+    }
+    val acceptsNow by rememberUpdatedState(acceptsInput)
+    // Typing only: the clearing above is not input and goes through.
+    val dropWhileClosed = remember { InputTransformation { if (!acceptsNow) revertAllChanges() } }
+    val colors = SearchBarDefaults.colors()
+    Surface(
+        shape = SearchBarDefaults.inputFieldShape,
+        color = colors.containerColor,
+        contentColor = contentColorFor(colors.containerColor),
+        tonalElevation = SearchBarDefaults.TonalElevation,
+        shadowElevation = SearchBarDefaults.ShadowElevation,
+        modifier = modifier
+            .fillMaxWidth()
+            .onGloballyPositioned { barCoords[0] = it }
+            // Every tap on the bar opens the search. Watched without consuming, before the field
+            // handles it: a field that still holds its focus does nothing on a tap by itself.
+            // A drag (the swipe up) is not a tap.
+            .pointerInput(Unit) {
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                    val start = onScreen(down.position)
+                    var moved = false
+                    while (true) {
+                        val event = awaitPointerEvent(PointerEventPass.Initial)
+                        val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                        if ((onScreen(change.position) - start).getDistance() > slop) moved = true
+                        if (!change.pressed) {
+                            if (!moved) onTap()
+                            break
                         }
                     }
-                } else {
-                    null
+                }
+            },
+    ) {
+        val scheme = MaterialTheme.colorScheme
+        // bodyLarge, a little tighter: its 0.5sp looks looser at 16sp than on the cards' 14sp labels.
+        val barText = MaterialTheme.typography.bodyLarge.copy(letterSpacing = BarLetterSpacing)
+        BasicTextField(
+            state = text,
+            inputTransformation = dropWhileClosed,
+            lineLimits = TextFieldLineLimits.SingleLine,
+            textStyle = barText.copy(color = scheme.onSurface),
+            cursorBrush = SolidColor(scheme.primary),
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+            onKeyboardAction = { onGo() },
+            modifier = Modifier
+                .fillMaxWidth()
+                .focusRequester(focusRequester)
+                .onFocusChanged { onFocused(it.isFocused) }
+                // Back reaches the keyboard first. A keyboard that is still coming up takes
+                // it to cancel itself, and the search never heard of it (it stayed open
+                // without a keyboard). So the search sees back first.
+                .onInterceptKeyBeforeSoftKeyboard { e ->
+                    e.key == Key.Back && onBackBeforeKeyboard()
                 },
-                modifier = Modifier
-                    .focusRequester(focusRequester)
-                    .onFocusChanged { onFocused(it.isFocused) },
-            )
-        },
-        expanded = false,
-        onExpandedChange = {},
-        windowInsets = WindowInsets(0, 0, 0, 0),
-        modifier = modifier.fillMaxWidth(),
-    ) {}
+            decorator = { field ->
+                // Material's search field layout: icon 16dp in, text 12dp after it, a 48dp clear
+                // button 4dp from the end (16dp of room when there is none).
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.height(SearchBarDefaults.InputFieldHeight),
+                ) {
+                    Spacer(Modifier.width(16.dp))
+                    Icon(Icons.Filled.Search, contentDescription = null, tint = scheme.onSurface)
+                    Spacer(Modifier.width(12.dp))
+                    Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+                        if (text.text.isEmpty()) {
+                            Text(
+                                stringResource(R.string.search_placeholder),
+                                style = barText,
+                                color = scheme.onSurfaceVariant,
+                                maxLines = 1,
+                            )
+                        }
+                        field()
+                    }
+                    if (text.text.isNotEmpty()) {
+                        IconButton(onClick = { text.clearText() }) {
+                            Icon(Icons.Filled.Close, contentDescription = "Clear", tint = scheme.onSurfaceVariant)
+                        }
+                        Spacer(Modifier.width(4.dp))
+                    } else {
+                        Spacer(Modifier.width(16.dp))
+                    }
+                }
+            },
+        )
+    }
 }
 
 private val IconSize = 40.dp

@@ -24,10 +24,35 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
     /** Foreground time today in ms; null until usage access is allowed. */
     val screenTime: StateFlow<Long?> = _screenTime.asStateFlow()
 
+    private val _appTimes = MutableStateFlow<Map<String, Long>?>(null)
+    /** Foreground time today in ms, per package (unused apps left out); null without usage access. */
+    val appTimes: StateFlow<Map<String, Long>?> = _appTimes.asStateFlow()
+
+    private val _appOpens = MutableStateFlow<Map<String, Int>?>(null)
+    /** How often each app was opened today, per package; null without usage access. */
+    val appOpens: StateFlow<Map<String, Int>?> = _appOpens.asStateFlow()
+
     fun refreshScreenTime() {
         viewModelScope.launch {
-            _screenTime.value = withContext(Dispatchers.IO) { runCatching { screenTimeRepo.todayMillis() }.getOrNull() }
+            val today = withContext(Dispatchers.IO) { runCatching { screenTimeRepo.today() }.getOrNull() }
+            _screenTime.value = today?.millis?.values?.sum()
+            _appTimes.value = today?.millis
+            _appOpens.value = today?.opens
         }
+    }
+
+    private val pausePrefs = app.getSharedPreferences("launcher", android.content.Context.MODE_PRIVATE)
+    private val _pausedApps = MutableStateFlow(pausePrefs.getStringSet("paused_apps", null)?.toSet() ?: emptySet())
+    /** Packages that wait a moment before opening (see the pause screen). */
+    val pausedApps: StateFlow<Set<String>> = _pausedApps.asStateFlow()
+
+    fun isPaused(app: AppEntry) = app.component.packageName in _pausedApps.value
+
+    fun togglePause(app: AppEntry) {
+        val pkg = app.component.packageName
+        val next = if (pkg in _pausedApps.value) _pausedApps.value - pkg else _pausedApps.value + pkg
+        pausePrefs.edit().putStringSet("paused_apps", next).apply()
+        _pausedApps.value = next
     }
 
     fun openScreenTime() {
@@ -51,15 +76,6 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
     )
     /** The chosen web search engine; null until the user picks one. */
     val engine: StateFlow<SearchEngine?> = _engine.asStateFlow()
-
-    private val _goal = MutableStateFlow(prefs.getInt("daily_goal_min", 0))
-    /** The daily screen-time goal in minutes; 0 = no goal. */
-    val goalMinutes: StateFlow<Int> = _goal.asStateFlow()
-
-    fun setGoal(minutes: Int) {
-        prefs.edit().putInt("daily_goal_min", minutes).apply()
-        _goal.value = minutes
-    }
 
     fun setEngine(engine: SearchEngine) {
         prefs.edit().putString("search_engine", engine.name).apply()
@@ -95,6 +111,17 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
     suspend fun icon(app: AppEntry, sizePx: Int) = withContext(Dispatchers.IO) { appRepo.icon(app, sizePx) }
 
     fun openAppInfo(app: AppEntry) = appRepo.openAppInfo(app)
+
+    suspend fun shortcuts(app: AppEntry) = withContext(Dispatchers.IO) { appRepo.shortcuts(app) }
+
+    suspend fun shortcutIcon(shortcut: AppShortcut, sizePx: Int) =
+        withContext(Dispatchers.IO) { appRepo.shortcutIcon(shortcut, sizePx) }
+
+    fun startShortcut(shortcut: AppShortcut) = appRepo.startShortcut(shortcut)
+
+    fun canUninstall(app: AppEntry) = appRepo.canUninstall(app)
+
+    fun uninstall(app: AppEntry) = appRepo.uninstall(app)
 
     /** Refreshes the weather if the cached value is older than 30 minutes (or [force]). */
     fun refreshWeather(force: Boolean = false) {

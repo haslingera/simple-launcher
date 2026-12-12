@@ -37,7 +37,19 @@ class ScreenTime(private val context: Context) {
      * any of its activities is in front, not while the screen is off or locked, and not for
      * home screens (this launcher or any other) or the system UI.
      */
-    fun todayMillis(): Long? {
+    fun todayMillis(): Long? = todayByApp()?.values?.sum()
+
+    /** Like [todayMillis], per package; apps not used today are left out. */
+    fun todayByApp(): Map<String, Long>? = today()?.millis
+
+    /** Today's use per package: foreground time and how often each app was opened. */
+    class Today(val millis: Map<String, Long>, val opens: Map<String, Int>)
+
+    /**
+     * Time as [todayByApp] counts it, and opens: each time an app comes to the front after
+     * none of its activities were (switching screens inside an app is not an open).
+     */
+    fun today(): Today? {
         if (!hasAccess()) return null
         val usm = context.getSystemService(UsageStatsManager::class.java) ?: return null
         val now = System.currentTimeMillis()
@@ -55,14 +67,15 @@ class ScreenTime(private val context: Context) {
         val since = HashMap<String, Long>()
         var screenOn = true
         var unlocked = true
-        var total = 0L
-        fun add(from: Long, to: Long) {
+        val total = HashMap<String, Long>()
+        val opens = HashMap<String, Int>()
+        fun add(pkg: String, from: Long, to: Long) {
             val start = maxOf(from, midnight)
-            if (to > start) total += to - start
+            if (to > start) total[pkg] = (total[pkg] ?: 0L) + (to - start)
         }
         fun counting() = screenOn && unlocked
         fun pauseAll(at: Long) {
-            since.values.forEach { add(it, at) }
+            since.forEach { (pkg, from) -> add(pkg, from, at) }
             since.clear()
         }
         fun resumeAll(at: Long) {
@@ -85,6 +98,7 @@ class ScreenTime(private val context: Context) {
                     if (pkg in ignored) continue
                     val set = inFront.getOrPut(pkg) { mutableSetOf() }
                     if (set.isEmpty() && counting()) since[pkg] = at
+                    if (set.isEmpty() && at >= midnight) opens[pkg] = (opens[pkg] ?: 0) + 1
                     set += activity
                 }
                 UsageEvents.Event.ACTIVITY_PAUSED, UsageEvents.Event.ACTIVITY_STOPPED -> {
@@ -92,7 +106,7 @@ class ScreenTime(private val context: Context) {
                     set -= activity
                     if (set.isEmpty()) {
                         inFront.remove(pkg)
-                        since.remove(pkg)?.let { add(it, at) }
+                        since.remove(pkg)?.let { add(pkg, it, at) }
                     }
                 }
                 UsageEvents.Event.SCREEN_NON_INTERACTIVE -> setState(at, on = false)
@@ -102,7 +116,7 @@ class ScreenTime(private val context: Context) {
             }
         }
         if (counting()) pauseAll(now)
-        return total
+        return Today(total, opens)
     }
 
     /** Every installed home screen app (none of them counts as screen time). */

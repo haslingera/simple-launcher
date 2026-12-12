@@ -54,12 +54,6 @@ adb install app/build/outputs/apk/debug/app-debug.apk
 Then press the home button and choose **Simple Launcher** as your default home app
 (or Settings → Apps → Default apps → Home app).
 
-### Daily goal
-
-Long-press the home screen for the settings: the web search engine and a daily screen-time
-goal (off, or 1h to 5h). With a goal set, the search screen shows a thin bar under your screen
-time and how much is left of the goal, or how far over it you are.
-
 ### Block recents
 
 Android keeps the recents screen even with another home app, and apps can't remove other

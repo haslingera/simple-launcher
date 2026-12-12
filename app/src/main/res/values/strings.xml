@@ -5,22 +5,38 @@
     <string name="the_web">the web</string>
     <string name="engine_title">Search engine</string>
     <string name="engine_first_title">Search the web with</string>
-    <string name="screen_time_card">Screen time today</string>
+    <string name="screen_time_card">Screen time</string>
     <string name="screen_time_allow">Tap to show screen time</string>
     <string name="screen_time_open">On your phone today</string>
     <string name="weather_tap">Tap to show weather</string>
     <string name="weather_loading">Loading weather</string>
     <string name="weather_credit">Weather data by Open-Meteo</string>
+    <string name="not_used_today">Not used today</string>
+    <string name="app_info">App info</string>
+    <string name="uninstall">Uninstall</string>
     <string name="more_results">%1$d more</string>
     <string name="settings_title">Settings</string>
-    <string name="goal_title">Daily screen-time goal</string>
-    <string name="goal_off">No goal</string>
-    <string name="goal_left">%1$s left of your %2$s goal</string>
-    <string name="goal_over">%1$s over your %2$s goal</string>
     <string name="not_set">Not set</string>
     <string name="blocker_label">Block recents</string>
     <string name="blocker_description">Sends you back to the home screen whenever the recents screen opens, so you can\'t jump back into the apps you just left. Simple Launcher only checks which app\'s window comes to the front; it never reads what\'s on your screen.</string>
     <string name="blocker_title">Block recents</string>
     <string name="blocker_on">On</string>
     <string name="blocker_off">Off · turn on in Accessibility settings</string>
+    <string name="pause_before_opening">Pause before opening</string>
+    <string name="pause_title">Open %1$s?</string>
+    <string name="pause_usage">%1$s today, %2$s</string>
+    <plurals name="pause_opened">
+        <item quantity="one">opened once</item>
+        <item quantity="other">opened %d times</item>
+    </plurals>
+    <string name="pause_not_opened">Not opened today</string>
+    <plurals name="pause_opened_today">
+        <item quantity="one">Opened once today</item>
+        <item quantity="other">Opened %d times today</item>
+    </plurals>
+    <string name="pause_dont_open">Don\'t open</string>
+    <string name="pause_open_in">Open in %1$ds</string>
+    <string name="pause_open">Open</string>
+    <string name="pause_breathe_in">Breathe in</string>
+    <string name="pause_breathe_out">Breathe out</string>
 </resources>
