@@ -39,4 +39,9 @@
     <string name="pause_open">Open</string>
     <string name="pause_breathe_in">Breathe in</string>
     <string name="pause_breathe_out">Breathe out</string>
+    <string name="favourite_on_home">Favourite on home</string>
+    <string name="favourite_title">Favourite app</string>
+    <string name="favourite_hint">Long-press an app in the search to set it</string>
+    <string name="favourite_remove">%1$s · tap to remove</string>
+    <string name="favourite_open">Open %1$s</string>
 </resources>

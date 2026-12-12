@@ -55,11 +55,32 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
         _pausedApps.value = next
     }
 
+    private val _favouriteKey = MutableStateFlow(pausePrefs.getString("favourite_app", null))
+
+    /** Whether [app] is the one favourite shown on the home screen. */
+    fun isFavourite(app: AppEntry) = app.key == _favouriteKey.value
+
+    /** Makes [app] the home screen's favourite, or removes it if it already is. */
+    fun toggleFavourite(app: AppEntry) {
+        val next = if (isFavourite(app)) null else app.key
+        pausePrefs.edit().putString("favourite_app", next).apply()
+        _favouriteKey.value = next
+    }
+
+    fun clearFavourite() {
+        pausePrefs.edit().remove("favourite_app").apply()
+        _favouriteKey.value = null
+    }
+
     fun openScreenTime() {
         if (screenTimeRepo.hasAccess()) screenTimeRepo.openDashboard() else screenTimeRepo.openAccessSettings()
     }
 
     private val apps = MutableStateFlow<List<AppEntry>>(emptyList())
+
+    /** The one favourite app on the home screen, if any (and still installed). */
+    val favourite: StateFlow<AppEntry?> = combine(apps, _favouriteKey) { list, key -> key?.let { k -> list.firstOrNull { it.key == k } } }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
     private val _query = MutableStateFlow("")
     val query: StateFlow<String> = _query.asStateFlow()

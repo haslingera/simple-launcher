@@ -330,6 +330,7 @@ fun LauncherScreen(
     val appOpens by vm.appOpens.collectAsStateWithLifecycle()
     val engine by vm.engine.collectAsStateWithLifecycle()
     val screenTime by vm.screenTime.collectAsStateWithLifecycle()
+    val favourite by vm.favourite.collectAsStateWithLifecycle()
     var settingsOpen by remember { mutableStateOf(false) }
     // Whether our search field has focus, and whether the bar should still ride on the keyboard
     // after the search closed (until the keyboard is gone).
@@ -498,6 +499,8 @@ fun LauncherScreen(
             onUninstall = vm::uninstall,
             isPaused = vm::isPaused,
             onTogglePause = vm::togglePause,
+            isFavourite = vm::isFavourite,
+            onToggleFavourite = vm::toggleFavourite,
         )
     }
 
@@ -842,6 +845,8 @@ fun LauncherScreen(
             imeShowing = imeShowing,
             listAlpha = { progress.value.coerceIn(0f, 1f) },
             barInset = homeInset + (OpenInset - homeInset) * p,
+            // The favourite's bubble sits beside the bar at home; opening, the bar widens over it.
+            barEndExtra = if (favourite != null) (BubbleSize + CardGap) * (1f - p) else 0.dp,
             onFieldFocused = { focused ->
                 fieldFocused = focused
                 if (focused && !searchOpen) open(CLOSE_MS)
@@ -920,6 +925,33 @@ fun LauncherScreen(
                 cardsVisible.value * fade
             },
         )
+
+        // The one favourite app: a bubble beside the bar. It rides with the bar like the cards,
+        // shrinks away as the search opens and comes back with the cards.
+        favourite?.let { app ->
+            FavouriteBubble(
+                app = app,
+                cachedIcon = vm::cachedIcon,
+                loadIcon = vm::icon,
+                enabled = !searchOpen,
+                onClick = { launchApp(app) },
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .navigationBarsPadding()
+                    .padding(end = homeInset, bottom = BarGap)
+                    .graphicsLayer {
+                        val lift = ownLift()
+                        translationY = -band(pullValue()) - lift
+                        val fadeSpan = (keyboardHeight - navBarHeight).coerceAtLeast(0f) * CARDS_FADE_IN
+                        val fade = if (lift <= 0f || fadeSpan <= 0f) 1f else ((fadeSpan - lift) / fadeSpan).coerceIn(0f, 1f)
+                        val shown = cardsVisible.value * fade
+                        alpha = shown
+                        val scale = 0.6f + 0.4f * shown
+                        scaleX = scale
+                        scaleY = scale
+                    },
+            )
+        }
     }
 
     fun dontOpen() {
@@ -962,6 +994,8 @@ fun LauncherScreen(
     if (settingsOpen) {
         SettingsDialog(
             engine = engine,
+            favourite = favourite?.label,
+            onClearFavourite = vm::clearFavourite,
             onEngine = { settingsOpen = false; pickerFor = "" },
             onDismiss = { settingsOpen = false },
         )
@@ -1167,6 +1201,8 @@ private fun SearchContent(
     imeShowing: Boolean,
     listAlpha: () -> Float,
     barInset: Dp,
+    /** Extra room at the bar's end, for the favourite's bubble on the home screen. */
+    barEndExtra: Dp = 0.dp,
     onFieldFocused: (Boolean) -> Unit,
     /** Bumped by every request to open (or reopen) the search: the field takes focus and the keyboard comes up. */
     openSignal: Int,
@@ -1332,7 +1368,7 @@ private fun SearchContent(
                     onBackBeforeKeyboard = onBackBeforeKeyboard,
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
-                        .padding(start = barInset, end = barInset, bottom = BarGap),
+                        .padding(start = barInset, end = barInset + barEndExtra, bottom = BarGap),
                 )
             }
             // The larger of navigation bar and keyboard, never both (stacking them overshot).
@@ -1696,6 +1732,41 @@ private fun AppRow(
     }
 }
 
+private val BubbleSize = 56.dp
+
+/** The favourite app's bubble on the home screen: its icon in a circle the bar's colour. */
+@Composable
+private fun FavouriteBubble(
+    app: AppEntry,
+    cachedIcon: (AppEntry) -> ImageBitmap?,
+    loadIcon: suspend (AppEntry, Int) -> ImageBitmap?,
+    enabled: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier,
+) {
+    val iconPx = with(LocalDensity.current) { 40.dp.roundToPx() }
+    val icon by produceState(cachedIcon(app), app.key) { value = cachedIcon(app) ?: loadIcon(app, iconPx) }
+    val colors = SearchBarDefaults.colors()
+    // A plain box rather than a Surface: hidden while searching, it must not catch any touch
+    // (it rides up beside the open bar). Only clickable while shown.
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = modifier
+            .size(BubbleSize)
+            .clip(CircleShape)
+            .background(colors.containerColor)
+            .then(
+                if (enabled) {
+                    Modifier.clickable(onClickLabel = stringResource(R.string.favourite_open, app.label), onClick = onClick)
+                } else {
+                    Modifier
+                },
+            ),
+    ) {
+        icon?.let { Image(it, contentDescription = app.label, modifier = Modifier.size(40.dp)) }
+    }
+}
+
 /** What an app's long-press menu can do. */
 class AppMenu(
     val shortcuts: suspend (AppEntry) -> List<AppShortcut>,
@@ -1706,6 +1777,8 @@ class AppMenu(
     val onUninstall: (AppEntry) -> Unit,
     val isPaused: (AppEntry) -> Boolean,
     val onTogglePause: (AppEntry) -> Unit,
+    val isFavourite: (AppEntry) -> Boolean,
+    val onToggleFavourite: (AppEntry) -> Unit,
 )
 
 /** An app waiting on the pause screen, and what opens it once the user still wants it. */
@@ -1934,8 +2007,9 @@ private fun AppMenuPopup(
             }
             Spacer(Modifier.height(MenuDefaults.GroupSpacing))
         }
-        val actions = if (canUninstall) 3 else 2
+        val actions = if (canUninstall) 4 else 3
         val paused = menu.isPaused(app)
+        val favourite = menu.isFavourite(app)
         DropdownMenuGroup(shapes = MenuDefaults.groupShape(groups - 1, groups)) {
             DropdownMenuItem(
                 onClick = { onDismiss(); menu.onTogglePause(app) },
@@ -1949,16 +2023,27 @@ private fun AppMenuPopup(
                 },
             )
             DropdownMenuItem(
+                onClick = { onDismiss(); menu.onToggleFavourite(app) },
+                text = { Text(stringResource(R.string.favourite_on_home)) },
+                shape = MenuDefaults.itemShape(1, actions).shape,
+                leadingIcon = { Icon(painterResource(R.drawable.ic_star), contentDescription = null, modifier = Modifier.size(24.dp)) },
+                trailingContent = if (favourite) {
+                    { Icon(Icons.Filled.Check, contentDescription = null) }
+                } else {
+                    null
+                },
+            )
+            DropdownMenuItem(
                 onClick = { onDismiss(); menu.onAppInfo(app) },
                 text = { Text(stringResource(R.string.app_info)) },
-                shape = MenuDefaults.itemShape(1, actions).shape,
+                shape = MenuDefaults.itemShape(2, actions).shape,
                 leadingIcon = { Icon(Icons.Outlined.Info, contentDescription = null) },
             )
             if (canUninstall) {
                 DropdownMenuItem(
                     onClick = { onDismiss(); menu.onUninstall(app) },
                     text = { Text(stringResource(R.string.uninstall)) },
-                    shape = MenuDefaults.itemShape(2, actions).shape,
+                    shape = MenuDefaults.itemShape(3, actions).shape,
                     leadingIcon = { Icon(Icons.Outlined.Delete, contentDescription = null) },
                 )
             }
@@ -2063,10 +2148,12 @@ private fun <T> OptionPicker(
     )
 }
 
-/** Long-press settings: the web search engine, and blocking recents. */
+/** Long-press settings: the web search engine, the favourite app, and blocking recents. */
 @Composable
 private fun SettingsDialog(
     engine: SearchEngine?,
+    favourite: String?,
+    onClearFavourite: () -> Unit,
     onEngine: () -> Unit,
     onDismiss: () -> Unit,
 ) {
@@ -2082,6 +2169,18 @@ private fun SettingsDialog(
                     colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                     modifier = Modifier.clip(MaterialTheme.shapes.medium).clickable(onClick = onEngine),
                 ) { Text(stringResource(R.string.engine_title)) }
+                // The favourite is set from an app's long-press menu; here it can be removed.
+                ListItem(
+                    supportingContent = {
+                        Text(
+                            if (favourite != null) stringResource(R.string.favourite_remove, favourite)
+                            else stringResource(R.string.favourite_hint),
+                        )
+                    },
+                    colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                    modifier = Modifier.clip(MaterialTheme.shapes.medium)
+                        .then(if (favourite != null) Modifier.clickable(onClick = onClearFavourite) else Modifier),
+                ) { Text(stringResource(R.string.favourite_title)) }
                 ListItem(
                     supportingContent = {
                         Text(stringResource(if (blockerOn) R.string.blocker_on else R.string.blocker_off))

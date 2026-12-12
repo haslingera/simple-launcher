@@ -54,6 +54,13 @@ adb install app/build/outputs/apk/debug/app-debug.apk
 Then press the home button and choose **Simple Launcher** as your default home app
 (or Settings → Apps → Default apps → Home app).
 
+### Favourite app
+
+One app can sit on the home screen as a round bubble beside the search bar. Long-press an
+app in the search results → **Favourite on home** to set it (or to remove it). It opens with
+a tap, through the pause screen if the app has one. Long-press the home screen →
+**Favourite app** to remove it.
+
 ### Block recents
 
 Android keeps the recents screen even with another home app, and apps can't remove other
