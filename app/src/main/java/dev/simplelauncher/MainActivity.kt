@@ -123,6 +123,7 @@ class MainActivity : ComponentActivity() {
      * its darkest main colour is light. (Android's "supports dark text" hint, and an average,
      * both pick dark text for mid-grey wallpapers with some light areas, where white reads better.)
      */
+    @androidx.annotation.RequiresApi(Build.VERSION_CODES.O_MR1)
     private fun isLight(colors: WallpaperColors): Boolean {
         val tones = listOfNotNull(colors.primaryColor, colors.secondaryColor, colors.tertiaryColor)
         return tones.minOf { it.luminance() } > 0.45f

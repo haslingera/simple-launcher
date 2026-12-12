@@ -143,6 +143,8 @@ import androidx.compose.animation.rememberSplineBasedDecay
 import androidx.compose.ui.graphics.TransformOrigin
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import android.provider.Settings
+import android.content.Intent
 import kotlinx.coroutines.launch
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
@@ -1578,6 +1580,8 @@ private fun SettingsDialog(
     onGoal: () -> Unit,
     onDismiss: () -> Unit,
 ) {
+    val context = LocalContext.current
+    val blockerOn = remember { RecentsBlocker.isEnabled(context) }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.settings_title)) },
@@ -1596,6 +1600,21 @@ private fun SettingsDialog(
                     },
                     colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                     modifier = Modifier.clip(MaterialTheme.shapes.medium).clickable(onClick = onGoal),
+                )
+                ListItem(
+                    headlineContent = { Text(stringResource(R.string.blocker_title)) },
+                    supportingContent = {
+                        Text(stringResource(if (blockerOn) R.string.blocker_on else R.string.blocker_off))
+                    },
+                    colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                    modifier = Modifier.clip(MaterialTheme.shapes.medium).clickable {
+                        onDismiss()
+                        runCatching {
+                            context.startActivity(
+                                Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                            )
+                        }
+                    },
                 )
             }
         },

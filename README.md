@@ -59,3 +59,12 @@ Then press the home button and choose **Simple Launcher** as your default home a
 Long-press the home screen for the settings: the web search engine and a daily screen-time
 goal (off, or 1h to 5h). With a goal set, the search screen shows a thin bar under your screen
 time and how much is left of the goal, or how far over it you are.
+
+### Block recents
+
+Android keeps the recents screen even with another home app, and apps can't remove other
+apps from it. Simple Launcher includes an optional accessibility service, **Block recents**:
+turn it on under Settings → Accessibility (or long-press the home screen → Block recents).
+Whenever the recents screen opens, it goes straight back home. It only looks at which app's
+window comes to the front, never at screen content. The quick sideways swipe along the
+bottom bar switches apps without showing recents, so that isn't blocked.
