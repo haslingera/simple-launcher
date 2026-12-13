@@ -108,6 +108,7 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.foundation.layout.windowInsetsBottomHeight
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -252,7 +253,14 @@ private val CardHeight = 84.dp
 private const val WEATHER_SHARE = 0.4f
 /** The least the screen time card keeps when weather grows: its value and "Screen time". */
 private val ScreenTimeMinWidth = 150.dp
-private val CardGap = 8.dp
+private val CardGap = 4.dp
+
+/**
+ * The bento block (cards, search bar, favourite) reads as one grouped shape, like Android's
+ * menus: big corners on its outer edges, small ones where its pieces meet, with thin gaps.
+ */
+private val OuterRadius = 28.dp
+private val InnerRadius = 8.dp
 
 /**
  * How long an animation over [distanceDp] takes after a release at [velocityDpPerMs]: it carries
@@ -849,6 +857,10 @@ fun LauncherScreen(
             barInset = homeInset + (OpenInset - homeInset) * p,
             // The favourite's bubble sits beside the bar at home; opening, the bar widens over it.
             barEndExtra = if (favourite != null) (BubbleSize + CardGap) * (1f - p) else 0.dp,
+            // At home the bar is the bento's bottom piece; opening, it rounds into a full pill.
+            barShape = (InnerRadius + (OuterRadius - InnerRadius) * p).let { r ->
+                RoundedCornerShape(r, r, if (favourite != null) r else OuterRadius, OuterRadius)
+            },
             onFieldFocused = { focused ->
                 fieldFocused = focused
                 if (focused && !searchOpen) { tapTick(); open(CLOSE_MS) }
@@ -912,7 +924,7 @@ fun LauncherScreen(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .navigationBarsPadding()
-                .padding(start = homeInset, end = homeInset, bottom = BarBlock)
+                .padding(start = homeInset, end = homeInset, bottom = BarGap + BarHeight + CardGap)
                 .graphicsLayer {
                     // On top of the bar: held by the rubber band, and riding down with the bar
                     // (and keyboard) when the search closes.
@@ -1072,6 +1084,7 @@ private fun BentoCards(
                 else -> stringResource(R.string.weather_loading)
             },
             icon = weatherIcon(weather),
+            shape = RoundedCornerShape(OuterRadius, InnerRadius, InnerRadius, InnerRadius),
             enabled = enabled,
             onClick = onWeather,
             // As wide as its label needs ("Partly cloudy"), never narrower than its share and
@@ -1084,6 +1097,7 @@ private fun BentoCards(
             value = screenTime?.let(::formatDuration) ?: "–",
             label = stringResource(if (screenTime != null) R.string.screen_time_card else R.string.screen_time_allow),
             icon = R.drawable.ic_hourglass,
+            shape = RoundedCornerShape(InnerRadius, OuterRadius, InnerRadius, InnerRadius),
             enabled = enabled,
             onClick = onScreenTime,
             modifier = Modifier.weight(1f).popIn(1),
@@ -1093,13 +1107,13 @@ private fun BentoCards(
 }
 
 @Composable
-private fun BentoCard(value: String, label: String, icon: Int, enabled: Boolean, onClick: () -> Unit, modifier: Modifier) {
+private fun BentoCard(value: String, label: String, icon: Int, shape: Shape, enabled: Boolean, onClick: () -> Unit, modifier: Modifier) {
     val colors = MaterialTheme.colorScheme
     // A plain box rather than a Surface: hidden while searching, it must not catch any touch.
     Box(
         modifier
             .height(CardHeight)
-            .clip(RoundedCornerShape(24.dp))
+            .clip(shape)
             .background(colors.surfaceContainerHigh)
             .then(if (enabled) Modifier.clickable(onClick = onClick) else Modifier),
     ) {
@@ -1205,6 +1219,7 @@ private fun SearchContent(
     barInset: Dp,
     /** Extra room at the bar's end, for the favourite's bubble on the home screen. */
     barEndExtra: Dp = 0.dp,
+    barShape: Shape = SearchBarDefaults.inputFieldShape,
     onFieldFocused: (Boolean) -> Unit,
     /** Bumped by every request to open (or reopen) the search: the field takes focus and the keyboard comes up. */
     openSignal: Int,
@@ -1368,6 +1383,7 @@ private fun SearchContent(
                     onFocused = { hasFocus = it; onFieldFocused(it) },
                     onTap = onBarTap,
                     onBackBeforeKeyboard = onBackBeforeKeyboard,
+                    shape = barShape,
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
                         .padding(start = barInset, end = barInset + barEndExtra, bottom = BarGap),
@@ -1755,7 +1771,7 @@ private fun FavouriteBubble(
         contentAlignment = Alignment.Center,
         modifier = modifier
             .size(BubbleSize)
-            .clip(CircleShape)
+            .clip(RoundedCornerShape(InnerRadius, InnerRadius, OuterRadius, InnerRadius))
             .background(colors.containerColor)
             .then(
                 if (enabled) {
@@ -2224,6 +2240,7 @@ private fun SearchField(
     onFocused: (Boolean) -> Unit,
     onTap: () -> Unit,
     onBackBeforeKeyboard: () -> Boolean,
+    shape: Shape,
     modifier: Modifier = Modifier,
 ) {
     val slop = LocalViewConfiguration.current.touchSlop
@@ -2252,7 +2269,7 @@ private fun SearchField(
     val dropWhileClosed = remember { InputTransformation { if (!acceptsNow) revertAllChanges() } }
     val colors = SearchBarDefaults.colors()
     Surface(
-        shape = SearchBarDefaults.inputFieldShape,
+        shape = shape,
         color = colors.containerColor,
         contentColor = contentColorFor(colors.containerColor),
         tonalElevation = SearchBarDefaults.TonalElevation,
