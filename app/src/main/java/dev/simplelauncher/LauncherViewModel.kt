@@ -135,7 +135,7 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
 
     suspend fun shortcuts(app: AppEntry) = withContext(Dispatchers.IO) { appRepo.shortcuts(app) }
 
-    suspend fun shortcutIcon(shortcut: AppShortcut, sizePx: Int) =
+    suspend fun shortcutIcon(shortcut: AppShortcut, sizePx: Int): ShortcutIcon? =
         withContext(Dispatchers.IO) { appRepo.shortcutIcon(shortcut, sizePx) }
 
     fun startShortcut(shortcut: AppShortcut) = appRepo.startShortcut(shortcut)

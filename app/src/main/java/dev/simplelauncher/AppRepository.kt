@@ -10,6 +10,7 @@ import android.content.pm.ShortcutInfo
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.drawable.AdaptiveIconDrawable
+import android.graphics.drawable.BitmapDrawable
 import android.net.Uri
 import android.os.Handler
 import android.os.Looper
@@ -21,6 +22,9 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.core.graphics.drawable.toBitmap
 import java.text.Normalizer
 import java.util.Locale
+
+/** A shortcut's icon for the app menu; [tint] means a single-colour mask for the menu to tint. */
+class ShortcutIcon(val image: ImageBitmap, val tint: Boolean)
 
 class AppEntry(
     val label: String,
@@ -99,60 +103,87 @@ class AppRepository(private val context: Context) {
     }.getOrDefault(emptyList())
 
     /**
-     * A shortcut's icon for the app menu. Apps give shortcut icons as a small symbol in the
-     * middle of a plain disc (as an adaptive icon, or already drawn into a bitmap). Drawn as is,
-     * the symbol comes out far smaller than the menu's other 24dp icons, on a disc the menu
-     * doesn't need. So the disc is taken out and the symbol is cropped to fill the icon size.
+     * A shortcut's icon for the app menu. Apps mostly give a small symbol on a plain disc; drawn
+     * as is, the symbol comes out far smaller than the menu's other 24dp icons. So the disc is
+     * taken out and the symbol enlarged, never beyond the detail its picture has (that only blurs
+     * it). A single-colour symbol becomes a mask the menu tints like its own icons, so it stays
+     * visible (a white symbol from a coloured disc would vanish on a light menu). Anything else,
+     * a contact's photo say, is shown as it is.
      */
-    fun shortcutIcon(shortcut: AppShortcut, sizePx: Int): ImageBitmap? = runCatching {
+    fun shortcutIcon(shortcut: AppShortcut, sizePx: Int): ShortcutIcon? = runCatching {
         val density = context.resources.displayMetrics.densityDpi
         val icon = launcherApps.getShortcutIconDrawable(shortcut.info, density) ?: return@runCatching null
-        val work = sizePx * 3
+        val layers = (icon as? AdaptiveIconDrawable)?.let { listOfNotNull(it.background, it.foreground) }
+        // How many pixels of real detail the visible icon has; null for vectors (sharp at any size).
+        val bitmaps = (layers ?: listOf(icon)).filterIsInstance<BitmapDrawable>()
+        val detailPx = if (bitmaps.isEmpty()) null else {
+            val w = bitmaps.maxOf { it.bitmap.width }
+            if (layers != null) w * 72 / 108 else w
+        }
+        val work = (detailPx ?: sizePx * 3).coerceIn(sizePx / 2, sizePx * 3)
         val full = Bitmap.createBitmap(work, work, Bitmap.Config.ARGB_8888)
-        if (icon is AdaptiveIconDrawable) {
+        val canvas = Canvas(full)
+        if (layers != null) {
             // The visible icon is the middle 72 of the layers' 108 units.
             val inset = work / 4
-            for (layer in listOf(icon.background, icon.foreground)) {
-                layer?.setBounds(-inset, -inset, work + inset, work + inset)
-                layer?.draw(Canvas(full))
-            }
+            layers.forEach { it.setBounds(-inset, -inset, work + inset, work + inset); it.draw(canvas) }
         } else {
             icon.setBounds(0, 0, work, work)
-            icon.draw(Canvas(full))
+            icon.draw(canvas)
         }
-        symbolOnly(full, sizePx).asImageBitmap()
+        symbolOnly(full, sizePx, maxUpscale = if (detailPx == null) Float.MAX_VALUE else 1.3f)
+            ?: ShortcutIcon(Bitmap.createScaledBitmap(full, sizePx, sizePx, true).asImageBitmap(), tint = false)
     }.getOrNull()
 
-    /** Removes a plain plate behind a symbol (its most common colour) and crops to the symbol. */
-    private fun symbolOnly(src: Bitmap, sizePx: Int): Bitmap {
+    /**
+     * Takes out a plain plate behind a symbol (its most common colour) and fits the symbol to
+     * [sizePx], enlarged by at most [maxUpscale]. Null when there is no plate to take out.
+     */
+    private fun symbolOnly(src: Bitmap, sizePx: Int, maxUpscale: Float): ShortcutIcon? {
         val w = src.width
         val px = IntArray(w * w).also { src.getPixels(it, 0, w, 0, 0, w, w) }
-        // The plate: the most common opaque colour, if it covers a good part of the icon.
         val counts = HashMap<Int, Int>()
         var opaque = 0
         for (c in px) if (c ushr 24 > 200) { opaque++; val k = c and 0xF0F0F0; counts[k] = (counts[k] ?: 0) + 1 }
-        val top = counts.maxByOrNull { it.value }
-        if (top != null && top.value > opaque * 0.35f) {
-            val pr = top.key shr 16 and 0xFF; val pg = top.key shr 8 and 0xFF; val pb = top.key and 0xFF
-            for (i in px.indices) {
-                val c = px[i]
-                val d = maxOf(kotlin.math.abs((c shr 16 and 0xFF) - pr), kotlin.math.abs((c shr 8 and 0xFF) - pg), kotlin.math.abs((c and 0xFF) - pb))
-                // Fade out plate-coloured pixels (with a soft ramp for anti-aliased edges).
-                val keep = ((d - 24) / 40f).coerceIn(0f, 1f)
-                px[i] = ((c ushr 24) * keep).toInt() shl 24 or (c and 0xFFFFFF)
-            }
+        val plate = counts.maxByOrNull { it.value }?.takeIf { it.value > opaque * 0.35f }?.key ?: return null
+        val pr = plate shr 16 and 0xFF; val pg = plate shr 8 and 0xFF; val pb = plate and 0xFF
+        fun dist(c: Int, r: Int, g: Int, b: Int) =
+            maxOf(kotlin.math.abs((c shr 16 and 0xFF) - r), kotlin.math.abs((c shr 8 and 0xFF) - g), kotlin.math.abs((c and 0xFF) - b))
+        for (i in px.indices) {
+            val c = px[i]
+            // Fade out plate-coloured pixels, with a soft ramp for anti-aliased edges.
+            val keep = ((dist(c, pr, pg, pb) - 24) / 40f).coerceIn(0f, 1f)
+            px[i] = ((c ushr 24) * keep).toInt() shl 24 or (c and 0xFFFFFF)
         }
         var l = w; var t = w; var r = -1; var b = -1
-        for (y in 0 until w) for (x in 0 until w) if (px[y * w + x] ushr 24 > 24) {
-            if (x < l) l = x; if (x > r) r = x; if (y < t) t = y; if (y > b) b = y
+        var n = 0; var sr = 0L; var sg = 0L; var sb = 0L
+        for (y in 0 until w) for (x in 0 until w) {
+            val c = px[y * w + x]
+            if (c ushr 24 > 24) { if (x < l) l = x; if (x > r) r = x; if (y < t) t = y; if (y > b) b = y }
+            if (c ushr 24 > 128) { n++; sr += c shr 16 and 0xFF; sg += c shr 8 and 0xFF; sb += c and 0xFF }
         }
+        if (r < 0 || n == 0) return null
+        // One colour (within a margin) for nearly all of the symbol: a mask to tint.
+        val mr = (sr / n).toInt(); val mg = (sg / n).toInt(); val mb = (sb / n).toInt()
+        val near = px.count { it ushr 24 > 128 && dist(it, mr, mg, mb) < 70 }
+        val tint = near >= n * 0.9f
+        if (tint) for (i in px.indices) px[i] = px[i] and 0xFF000000.toInt() or 0xFFFFFF
         val clean = Bitmap.createBitmap(px, w, w, Bitmap.Config.ARGB_8888)
-        if (r < 0) return Bitmap.createScaledBitmap(clean, sizePx, sizePx, true)
-        // A square around the symbol, centred, with a little room so it isn't edge to edge.
-        val side = ((maxOf(r - l, b - t) + 1) * 1.1f).toInt().coerceAtMost(w)
-        val cx = (l + r) / 2; val cy = (t + b) / 2
-        val x0 = (cx - side / 2).coerceIn(0, w - side); val y0 = (cy - side / 2).coerceIn(0, w - side)
-        return Bitmap.createScaledBitmap(Bitmap.createBitmap(clean, x0, y0, side, side), sizePx, sizePx, true)
+        val side = maxOf(r - l, b - t) + 1
+        // The symbol fills about 5/6 of the icon (like the menu's own icons), if its detail allows.
+        // (The work bitmap has about one pixel per pixel of the source's detail.)
+        val scale = minOf(sizePx * 5f / 6f / side, maxUpscale)
+        val out = Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888)
+        val dst = android.graphics.RectF(
+            sizePx / 2f - side * scale / 2f, sizePx / 2f - side * scale / 2f,
+            sizePx / 2f + side * scale / 2f, sizePx / 2f + side * scale / 2f,
+        )
+        val cx = (l + r) / 2f; val cy = (t + b) / 2f
+        val srcRect = android.graphics.Rect(
+            (cx - side / 2f).toInt(), (cy - side / 2f).toInt(), (cx + side / 2f).toInt() + 1, (cy + side / 2f).toInt() + 1,
+        )
+        Canvas(out).drawBitmap(clean, srcRect, dst, android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG))
+        return ShortcutIcon(out.asImageBitmap(), tint)
     }
 
     fun startShortcut(shortcut: AppShortcut): Boolean = runCatching {
