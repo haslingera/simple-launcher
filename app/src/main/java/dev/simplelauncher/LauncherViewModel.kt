@@ -1,5 +1,6 @@
 package dev.simplelauncher
 
+import androidx.compose.ui.graphics.ImageBitmap
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
@@ -135,7 +136,7 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
 
     suspend fun shortcuts(app: AppEntry) = withContext(Dispatchers.IO) { appRepo.shortcuts(app) }
 
-    suspend fun shortcutIcon(shortcut: AppShortcut, sizePx: Int): ShortcutIcon? =
+    suspend fun shortcutIcon(shortcut: AppShortcut, sizePx: Int): ImageBitmap? =
         withContext(Dispatchers.IO) { appRepo.shortcutIcon(shortcut, sizePx) }
 
     fun startShortcut(shortcut: AppShortcut) = appRepo.startShortcut(shortcut)

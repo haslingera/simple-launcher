@@ -108,8 +108,6 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.foundation.layout.windowInsetsBottomHeight
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.LocalContentColor
-import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -1793,7 +1791,7 @@ private fun FavouriteBubble(
 /** What an app's long-press menu can do. */
 class AppMenu(
     val shortcuts: suspend (AppEntry) -> List<AppShortcut>,
-    val shortcutIcon: suspend (AppShortcut, Int) -> ShortcutIcon?,
+    val shortcutIcon: suspend (AppShortcut, Int) -> ImageBitmap?,
     val onShortcut: (AppEntry, AppShortcut) -> Unit,
     val onAppInfo: (AppEntry) -> Unit,
     val canUninstall: (AppEntry) -> Boolean,
@@ -1976,7 +1974,7 @@ private fun AppMenuPopup(
     menu: AppMenu,
     onDismiss: () -> Unit,
 ) {
-    val iconPx = with(LocalDensity.current) { MenuIconSize.roundToPx() }
+    val iconPx = with(LocalDensity.current) { ShortcutIconSize.roundToPx() }
     val canUninstall = menu.canUninstall(app)
     val groups = if (shortcuts.isEmpty()) 1 else 2
     // The menu can't take focus (see below), so on its own a tap outside it would also reach
@@ -2015,20 +2013,16 @@ private fun AppMenuPopup(
         if (shortcuts.isNotEmpty()) {
             DropdownMenuGroup(shapes = MenuDefaults.groupShape(0, groups)) {
                 shortcuts.forEachIndexed { i, shortcut ->
-                    val icon by produceState<ShortcutIcon?>(null, shortcut.key) { value = menu.shortcutIcon(shortcut, iconPx) }
+                    val icon by produceState<ImageBitmap?>(null, shortcut.key) { value = menu.shortcutIcon(shortcut, iconPx) }
                     DropdownMenuItem(
                         onClick = { onDismiss(); menu.onShortcut(app, shortcut) },
                         text = { Text(shortcut.label, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                         shape = MenuDefaults.itemShape(i, shortcuts.size).shape,
                         leadingIcon = {
-                            Box(Modifier.size(MenuIconSize)) {
-                                icon?.let {
-                                    Image(
-                                        it.image, contentDescription = null, modifier = Modifier.size(MenuIconSize),
-                                        // A single-colour symbol takes the menu's icon colour, like the actions below.
-                                        colorFilter = if (it.tint) ColorFilter.tint(LocalContentColor.current) else null,
-                                    )
-                                }
+                            // Like the Pixel launcher: the whole icon, its disc included, a size up from
+                            // the menu's own 24dp icons so its symbol reads.
+                            Box(Modifier.size(ShortcutIconSize)) {
+                                icon?.let { Image(it, contentDescription = null, modifier = Modifier.size(ShortcutIconSize)) }
                             }
                         },
                     )
@@ -2080,7 +2074,7 @@ private fun AppMenuPopup(
     }
 }
 
-private val MenuIconSize = 24.dp
+private val ShortcutIconSize = 32.dp
 private val BarLetterSpacing = 0.25.sp
 
 /** Puts a popup at the window's top left, whatever it's anchored to (for a full-screen layer). */
