@@ -2,6 +2,9 @@
 
 A minimal Android home screen built to reduce screen time.
 
+- **First run:** a short onboarding explains the idea and sets things up, one calm step at a
+  time: make it your home app, screen time (usage access), weather (rough location), apps to
+  pause, and one favourite. Every step can be skipped; steps already set up are skipped.
 - **Home:** just your wallpaper (no status bar; swipe in from the top edge to peek at it) and a small bento block at the bottom:
   a weather card, a screen-time card and the search bar, all the same width. No icons, no
   app drawer, no widgets.

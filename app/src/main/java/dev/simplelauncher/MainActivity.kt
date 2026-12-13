@@ -20,6 +20,8 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.core.view.WindowCompat
@@ -49,7 +51,7 @@ class MainActivity : ComponentActivity() {
     private var wallpaperListener: WallpaperManager.OnColorsChangedListener? = null
 
     private val homeRole =
-        registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { askForLocationOnce() }
+        registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { }
 
     private val locationPermission =
         registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
@@ -65,6 +67,16 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             LauncherTheme {
+                val onboarded by vm.onboarded.collectAsState()
+                if (!onboarded) {
+                    Onboarding(
+                        vm = vm,
+                        isHome = ::isDefaultHome,
+                        onSetHome = { askToBecomeHome() },
+                        onAllowLocation = ::requestLocation,
+                    )
+                    return@LauncherTheme
+                }
                 LauncherScreen(
                     vm = vm,
                     resetSignal = resetSignal.intValue,
@@ -79,10 +91,11 @@ class MainActivity : ComponentActivity() {
         }
 
         watchWallpaper()
+    }
 
-        if (savedInstanceState == null) {
-            if (!askToBecomeHome()) askForLocationOnce()
-        }
+    private fun isDefaultHome(): Boolean {
+        val home = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
+        return packageManager.resolveActivity(home, 0)?.activityInfo?.packageName == packageName
     }
 
     /**
@@ -164,9 +177,6 @@ class MainActivity : ComponentActivity() {
         super.onDestroy()
     }
 
-    private fun askForLocationOnce() {
-        if (!vm.hasLocationPermission() && !askedForLocation()) requestLocation()
-    }
 
 
     /**
@@ -220,8 +230,6 @@ class MainActivity : ComponentActivity() {
         lastProgress = progress
     }
 
-    private fun askedForLocation(): Boolean =
-        getSharedPreferences("launcher", MODE_PRIVATE).getBoolean("asked_location", false)
 
     private fun requestLocation() {
         getSharedPreferences("launcher", MODE_PRIVATE).edit().putBoolean("asked_location", true).apply()

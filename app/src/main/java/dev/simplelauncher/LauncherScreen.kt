@@ -265,7 +265,7 @@ private fun durationFor(velocityDpPerMs: Float, distanceDp: Float): Int {
 }
 
 /** "2h 14m", "14m". */
-private fun formatDuration(ms: Long): String {
+internal fun formatDuration(ms: Long): String {
     val minutes = ms / 60_000
     return when {
         minutes < 60 -> "${minutes}m"
@@ -1030,7 +1030,7 @@ fun LauncherScreen(
 }
 
 @Composable
-private fun weatherIcon(weather: Weather?): Int =
+internal fun weatherIcon(weather: Weather?): Int =
     if (weather == null) R.drawable.ic_w_cloud else weatherIcon(weather.code, weather.isDay)
 
 /** Material weather icon for a WMO weather code (as Open-Meteo reports it). */

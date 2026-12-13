@@ -78,6 +78,28 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     private val apps = MutableStateFlow<List<AppEntry>>(emptyList())
+    /** Every launchable app, sorted by name. */
+    val allApps: StateFlow<List<AppEntry>> = apps.asStateFlow()
+
+    private val _onboarded = MutableStateFlow(pausePrefs.getBoolean("onboarded", false))
+    /** Whether the first-run onboarding has been finished. */
+    val onboarded: StateFlow<Boolean> = _onboarded.asStateFlow()
+
+    fun finishOnboarding() {
+        pausePrefs.edit().putBoolean("onboarded", true).apply()
+        _onboarded.value = true
+    }
+
+    fun hasUsageAccess() = screenTimeRepo.hasAccess()
+
+    fun openUsageAccessSettings() = screenTimeRepo.openAccessSettings()
+
+    /** Makes [app] the favourite, or removes the favourite when null. */
+    fun setFavourite(app: AppEntry?) {
+        if (app == null) clearFavourite() else if (!isFavourite(app)) toggleFavourite(app)
+    }
+
+    fun favouriteKey() = _favouriteKey.value
 
     /** The one favourite app on the home screen, if any (and still installed). */
     val favourite: StateFlow<AppEntry?> = combine(apps, _favouriteKey) { list, key -> key?.let { k -> list.firstOrNull { it.key == k } } }

@@ -44,4 +44,33 @@
     <string name="favourite_hint">Long-press an app in the search to set it</string>
     <string name="favourite_remove">%1$s · tap to remove</string>
     <string name="favourite_open">Open %1$s</string>
+    <!-- Onboarding -->
+    <string name="ob_welcome_title">Less phone, more life</string>
+    <string name="ob_welcome_body">Your phone is designed to keep you scrolling. This home screen isn\'t. No wall of apps asking for your attention, just what you need, when you go looking for it.</string>
+    <string name="ob_welcome_go">Let\'s begin</string>
+    <string name="ob_home_title">Make it your home</string>
+    <string name="ob_home_body">Every time you press home, you\'ll land somewhere quiet instead of a grid of icons. That small moment of calm is where better habits start.</string>
+    <string name="ob_home_go">Make it my home</string>
+    <string name="ob_later">Maybe later</string>
+    <string name="ob_time_title">Know where your time goes</string>
+    <string name="ob_time_body">We\'ll gently show how long you\'ve spent on your phone today, right where you\'ll see it. No judgement, just a friendly nudge. Android will ask you to allow this in its settings.</string>
+    <string name="ob_time_go">Show my screen time</string>
+    <string name="ob_time_today">On your phone today</string>
+    <string name="ob_weather_title">Glance, then put it down</string>
+    <string name="ob_weather_body">Checking the weather shouldn\'t turn into twenty minutes of scrolling. It\'s right here on your home screen, so you can look and move on. We only use your rough location.</string>
+    <string name="ob_weather_go">Show the weather</string>
+    <string name="ob_pause_title">Which apps pull you in?</string>
+    <string name="ob_pause_body">Pick the ones you open without thinking. Before they open, you\'ll get one slow breath to ask yourself: do I really want this right now?</string>
+    <plurals name="ob_pause_go">
+        <item quantity="one">Add a pause to %d app</item>
+        <item quantity="other">Add a pause to %d apps</item>
+    </plurals>
+    <string name="ob_fav_title">One app, always close</string>
+    <string name="ob_fav_body">Not every app is a distraction. Pick the one that genuinely makes your day better, like music, maps or your camera. It gets its own spot next to the search bar, just a tap away.</string>
+    <string name="ob_fav_go">Keep %1$s close</string>
+    <string name="ob_done_title">Welcome to a quieter phone</string>
+    <string name="ob_done_body">Swipe up or tap the search bar when you need an app. And when you don\'t, put your phone down and enjoy the moment.</string>
+    <string name="ob_done_go">Let\'s go</string>
+    <string name="ob_continue">Continue</string>
+    <string name="ob_not_now">Not now</string>
 </resources>
