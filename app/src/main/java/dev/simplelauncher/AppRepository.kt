@@ -7,6 +7,9 @@ import android.content.pm.ApplicationInfo
 import android.content.pm.LauncherActivityInfo
 import android.content.pm.LauncherApps
 import android.content.pm.ShortcutInfo
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.drawable.AdaptiveIconDrawable
 import android.net.Uri
 import android.os.Handler
 import android.os.Looper
@@ -95,9 +98,23 @@ class AppRepository(private val context: Context) {
             .map { AppShortcut((it.shortLabel ?: it.longLabel ?: "").toString(), it) }
     }.getOrDefault(emptyList())
 
+    /**
+     * A shortcut's icon for the app menu. Shortcut icons are adaptive icons whose symbol sits small
+     * in the middle of a blank circle; drawn as is, it comes out far smaller than the menu's other
+     * 24dp icons. So only the symbol layer is drawn, enlarged until it is about that size.
+     */
     fun shortcutIcon(shortcut: AppShortcut, sizePx: Int): ImageBitmap? = runCatching {
         val density = context.resources.displayMetrics.densityDpi
-        launcherApps.getShortcutIconDrawable(shortcut.info, density)?.toBitmap(sizePx, sizePx)?.asImageBitmap()
+        val icon = launcherApps.getShortcutIconDrawable(shortcut.info, density) ?: return@runCatching null
+        val foreground = (icon as? AdaptiveIconDrawable)?.foreground
+            ?: return@runCatching icon.toBitmap(sizePx, sizePx).asImageBitmap()
+        // The layer is 108 units with the symbol in about the middle 48: scale that to the icon size.
+        val layer = sizePx * 108 / 48
+        val offset = (layer - sizePx) / 2
+        val bitmap = Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888)
+        foreground.setBounds(-offset, -offset, sizePx + offset, sizePx + offset)
+        foreground.draw(Canvas(bitmap))
+        bitmap.asImageBitmap()
     }.getOrNull()
 
     fun startShortcut(shortcut: AppShortcut): Boolean = runCatching {
