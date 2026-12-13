@@ -7,11 +7,6 @@ import android.content.pm.ApplicationInfo
 import android.content.pm.LauncherActivityInfo
 import android.content.pm.LauncherApps
 import android.content.pm.ShortcutInfo
-import android.graphics.Bitmap
-import android.graphics.Canvas
-import android.graphics.drawable.AdaptiveIconDrawable
-import android.graphics.drawable.Drawable
-import android.os.Build
 import android.net.Uri
 import android.os.Handler
 import android.os.Looper
@@ -23,16 +18,6 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.core.graphics.drawable.toBitmap
 import java.text.Normalizer
 import java.util.Locale
-
-/** How the favourite's tile shows its app. */
-sealed interface TileIcon {
-    /** The app's themed (single-colour) icon as an alpha mask, for tinting with the palette. */
-    class Themed(val mask: ImageBitmap) : TileIcon
-    /** No themed icon: the adaptive icon's own layers, filling the whole tile. */
-    class FullBleed(val image: ImageBitmap) : TileIcon
-    /** An old-style icon with no layers: shown as it is, inside the tile. */
-    class Plain(val image: ImageBitmap) : TileIcon
-}
 
 class AppEntry(
     val label: String,
@@ -83,32 +68,6 @@ class AppRepository(private val context: Context) {
         }.getOrNull() ?: return null
         icons.put(app.key, bitmap)
         return bitmap
-    }
-
-    /**
-     * The favourite's tile: the app's themed icon where it has one (Android 13+), else its
-     * adaptive icon's layers drawn edge to edge, else the plain icon. [sizePx] is the tile's size.
-     */
-    fun tileIcon(app: AppEntry, sizePx: Int): TileIcon? {
-        val icon = runCatching { app.info.getIcon(context.resources.displayMetrics.densityDpi) }.getOrNull() ?: return null
-        if (icon is AdaptiveIconDrawable) {
-            if (Build.VERSION.SDK_INT >= 33) icon.monochrome?.let { return TileIcon.Themed(drawLayers(sizePx, it)) }
-            return TileIcon.FullBleed(drawLayers(sizePx, icon.background, icon.foreground))
-        }
-        return runCatching { TileIcon.Plain(icon.toBitmap(sizePx, sizePx).asImageBitmap()) }.getOrNull()
-    }
-
-    /** Adaptive icon layers are 108 units with the visible icon in the middle 72: that part fills the tile. */
-    private fun drawLayers(sizePx: Int, vararg layers: Drawable?): ImageBitmap {
-        val bitmap = Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888)
-        val canvas = Canvas(bitmap)
-        val inset = sizePx / 4
-        for (layer in layers) {
-            layer ?: continue
-            layer.setBounds(-inset, -inset, sizePx + inset, sizePx + inset)
-            layer.draw(canvas)
-        }
-        return bitmap.asImageBitmap()
     }
 
     fun launch(app: AppEntry): Boolean = runCatching {
