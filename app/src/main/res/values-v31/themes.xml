@@ -1,0 +1,19 @@
+<resources>
+    <style name="Theme.SimpleLauncher" parent="android:Theme.Material.NoActionBar">
+        <!-- The system wallpaper is drawn behind this window. -->
+        <item name="android:windowShowWallpaper">true</item>
+        <item name="android:windowBackground">@android:color/transparent</item>
+        <!-- Translucent so the wallpaper behind can be blurred (Android 12+). -->
+        <item name="android:windowIsTranslucent">true</item>
+        <item name="android:windowNoTitle">true</item>
+        <item name="android:windowAnimationStyle">@android:style/Animation</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <!-- Splash: the flower opening on white (black in dark mode), nothing else. -->
+        <item name="android:windowSplashScreenBackground">@color/brand_background</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/splash_flower</item>
+        <item name="android:windowSplashScreenAnimationDuration">900</item>
+        <item name="android:windowSplashScreenIconBackgroundColor">@color/brand_background</item>
+    </style>
+</resources>

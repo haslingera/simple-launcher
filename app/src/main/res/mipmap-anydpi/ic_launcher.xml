@@ -1,6 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- The pause flower. Light and dark versions follow the system theme where the home app
+     resolves icons with it; themed icons (Android 13+) use the monochrome flower. -->
 <adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
-    <background android:drawable="@android:color/black" />
-    <foreground android:drawable="@drawable/ic_launcher_foreground" />
-    <monochrome android:drawable="@drawable/ic_launcher_foreground" />
+    <background android:drawable="@color/brand_background" />
+    <foreground android:drawable="@drawable/ic_launcher_flower" />
+    <monochrome android:drawable="@drawable/ic_launcher_flower_mono" />
 </adaptive-icon>

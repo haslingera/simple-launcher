@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Themed icon: the flower as one mask; the system tints it. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+    <path android:fillColor="#FFFFFF" android:fillAlpha="0.4" android:pathData="M40.38,41.62a13.62,13.62 0 1,0 27.24,0a13.62,13.62 0 1,0 -27.24,0Z" />
+    <path android:fillColor="#FFFFFF" android:fillAlpha="0.4" android:pathData="M51.10,47.81a13.62,13.62 0 1,0 27.24,0a13.62,13.62 0 1,0 -27.24,0Z" />
+    <path android:fillColor="#FFFFFF" android:fillAlpha="0.4" android:pathData="M51.10,60.19a13.62,13.62 0 1,0 27.24,0a13.62,13.62 0 1,0 -27.24,0Z" />
+    <path android:fillColor="#FFFFFF" android:fillAlpha="0.4" android:pathData="M40.38,66.38a13.62,13.62 0 1,0 27.24,0a13.62,13.62 0 1,0 -27.24,0Z" />
+    <path android:fillColor="#FFFFFF" android:fillAlpha="0.4" android:pathData="M29.66,60.19a13.62,13.62 0 1,0 27.24,0a13.62,13.62 0 1,0 -27.24,0Z" />
+    <path android:fillColor="#FFFFFF" android:fillAlpha="0.4" android:pathData="M29.66,47.81a13.62,13.62 0 1,0 27.24,0a13.62,13.62 0 1,0 -27.24,0Z" />
+</vector>
