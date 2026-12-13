@@ -131,6 +131,8 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
 
     suspend fun icon(app: AppEntry, sizePx: Int) = withContext(Dispatchers.IO) { appRepo.icon(app, sizePx) }
 
+    suspend fun tileIcon(app: AppEntry, sizePx: Int) = withContext(Dispatchers.IO) { appRepo.tileIcon(app, sizePx) }
+
     fun openAppInfo(app: AppEntry) = appRepo.openAppInfo(app)
 
     suspend fun shortcuts(app: AppEntry) = withContext(Dispatchers.IO) { appRepo.shortcuts(app) }

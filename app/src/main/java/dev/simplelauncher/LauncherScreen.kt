@@ -108,6 +108,7 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.foundation.layout.windowInsetsBottomHeight
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -945,8 +946,8 @@ fun LauncherScreen(
         favourite?.let { app ->
             FavouriteBubble(
                 app = app,
-                cachedIcon = vm::cachedIcon,
-                loadIcon = vm::icon,
+                loadIcon = vm::tileIcon,
+                menu = appMenu,
                 enabled = !searchOpen,
                 onClick = { launchApp(app) },
                 modifier = Modifier
@@ -1756,15 +1757,20 @@ private val BubbleSize = 56.dp
 @Composable
 private fun FavouriteBubble(
     app: AppEntry,
-    cachedIcon: (AppEntry) -> ImageBitmap?,
-    loadIcon: suspend (AppEntry, Int) -> ImageBitmap?,
+    loadIcon: suspend (AppEntry, Int) -> TileIcon?,
+    /** The same long-press menu as the app's row in the search. */
+    menu: AppMenu,
     enabled: Boolean,
     onClick: () -> Unit,
     modifier: Modifier,
 ) {
-    val iconPx = with(LocalDensity.current) { 40.dp.roundToPx() }
-    val icon by produceState(cachedIcon(app), app.key) { value = cachedIcon(app) ?: loadIcon(app, iconPx) }
-    val colors = SearchBarDefaults.colors()
+    val scope = rememberCoroutineScope()
+    var shortcuts by remember { mutableStateOf<List<AppShortcut>?>(null) }
+    // Hidden (the search opened): no menu hanging in the air.
+    LaunchedEffect(enabled) { if (!enabled) shortcuts = null }
+    val tilePx = with(LocalDensity.current) { BubbleSize.roundToPx() }
+    val icon by produceState<TileIcon?>(null, app.key) { value = loadIcon(app, tilePx) }
+    val colors = MaterialTheme.colorScheme
     // A plain box rather than a Surface: hidden while searching, it must not catch any touch
     // (it rides up beside the open bar). Only clickable while shown.
     Box(
@@ -1772,16 +1778,37 @@ private fun FavouriteBubble(
         modifier = modifier
             .size(BubbleSize)
             .clip(RoundedCornerShape(InnerRadius, InnerRadius, OuterRadius, InnerRadius))
-            .background(colors.containerColor)
+            .background(colors.secondaryContainer)
             .then(
                 if (enabled) {
-                    Modifier.clickable(onClickLabel = stringResource(R.string.favourite_open, app.label), onClick = onClick)
+                    Modifier.combinedClickable(
+                        onClickLabel = stringResource(R.string.favourite_open, app.label),
+                        onClick = onClick,
+                        onLongClick = { scope.launch { shortcuts = menu.shortcuts(app) } },
+                    )
                 } else {
                     Modifier
                 },
             ),
     ) {
-        icon?.let { Image(it, contentDescription = app.label, modifier = Modifier.size(40.dp)) }
+        when (val i = icon) {
+            // The themed icon, tinted with the palette like the rest of the bento.
+            is TileIcon.Themed -> Image(
+                i.mask, contentDescription = app.label, modifier = Modifier.fillMaxSize(),
+                colorFilter = ColorFilter.tint(colors.onSecondaryContainer),
+            )
+            // No themed icon: the icon's own background fills the tile, in the bento's shape.
+            is TileIcon.FullBleed -> Image(i.image, contentDescription = app.label, modifier = Modifier.fillMaxSize())
+            is TileIcon.Plain -> Image(i.image, contentDescription = app.label, modifier = Modifier.size(40.dp))
+            null -> Unit
+        }
+        AppMenuPopup(
+            app = app,
+            shortcuts = shortcuts.orEmpty(),
+            expanded = shortcuts != null,
+            menu = menu,
+            onDismiss = { shortcuts = null },
+        )
     }
 }
 
