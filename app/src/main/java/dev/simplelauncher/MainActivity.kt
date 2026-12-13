@@ -140,6 +140,21 @@ class MainActivity : ComponentActivity() {
             isAppearanceLightStatusBars = dark
             isAppearanceLightNavigationBars = dark
         }
+        hideStatusBar()
+    }
+
+    /** No status bar on the launcher; a swipe in from the top edge shows it briefly. */
+    private fun hideStatusBar() {
+        WindowCompat.getInsetsController(window, window.decorView).apply {
+            systemBarsBehavior = androidx.core.view.WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            hide(androidx.core.view.WindowInsetsCompat.Type.statusBars())
+        }
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        // Coming back from the notification shade or a dialog can bring the bar back.
+        if (hasFocus) hideStatusBar()
     }
 
     override fun onDestroy() {
@@ -170,6 +185,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        hideStatusBar()
         vm.refreshWeather()
         vm.refreshScreenTime()
     }

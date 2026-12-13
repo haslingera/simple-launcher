@@ -2,7 +2,7 @@
 
 A minimal Android home screen built to reduce screen time.
 
-- **Home:** just your wallpaper, the status bar, and a small bento block at the bottom:
+- **Home:** just your wallpaper (no status bar; swipe in from the top edge to peek at it) and a small bento block at the bottom:
   a weather card, a screen-time card and the search bar, all the same width. No icons, no
   app drawer, no widgets.
   - Tap the weather card for a forecast sheet (now, the next hours, the next days).

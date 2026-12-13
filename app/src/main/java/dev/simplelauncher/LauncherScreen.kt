@@ -1,7 +1,5 @@
 package dev.simplelauncher
 
-import androidx.compose.material.icons.outlined.Delete
-import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.MenuDefaults
@@ -63,14 +61,11 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.statusBarsIgnoringVisibility
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.systemGestures
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ListItem
@@ -87,7 +82,6 @@ import androidx.compose.animation.core.LinearOutSlowInEasing
 import kotlin.math.ceil
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.ui.res.pluralStringResource
-import androidx.compose.material.icons.filled.Check
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Button
@@ -402,6 +396,14 @@ fun LauncherScreen(
 
     // Side margin on the home screen: the same as the gap from the bar to the bottom of the screen.
     val homeInset = BarGap + with(density) { navBarHeight.toDp() }
+
+    /** The same tick as pulling past the threshold, for opening the search with a tap. */
+    fun tapTick() {
+        view.performHapticFeedback(
+            if (Build.VERSION.SDK_INT >= 34) HapticFeedbackConstants.GESTURE_THRESHOLD_ACTIVATE
+            else HapticFeedbackConstants.CONTEXT_CLICK,
+        )
+    }
 
     fun open(durationMs: Int) {
         // Already open (e.g. the tap that focused the field after the bar's own tap opened it).
@@ -785,7 +787,7 @@ fun LauncherScreen(
             Box(
                 Modifier
                     .fillMaxSize()
-                    .statusBarsPadding()
+                    .windowInsetsPadding(WindowInsets.statusBarsIgnoringVisibility)
                     .padding(bottom = with(density) { openBottom.toDp() } + ListHeight + BarBlock)
                     .graphicsLayer {
                         val p = progress.value.coerceIn(0f, 1f)
@@ -835,7 +837,7 @@ fun LauncherScreen(
         val p = progress.value.coerceIn(0f, 1f)
         // 4 rows (and the stack) when today's screen time shows above them; without it, the
         // results may use all the space up to the status bar.
-        val statusBarHeight = WindowInsets.statusBars.getTop(density).toFloat()
+        val statusBarHeight = WindowInsets.statusBarsIgnoringVisibility.getTop(density).toFloat()
         val listHeight = if (screenTime != null || rootHeight == 0f) ListHeight else with(density) {
             (rootHeight - openBottom - statusBarHeight).toDp() - BarBlock - 8.dp
         }.coerceAtLeast(ListHeight)
@@ -849,12 +851,12 @@ fun LauncherScreen(
             barEndExtra = if (favourite != null) (BubbleSize + CardGap) * (1f - p) else 0.dp,
             onFieldFocused = { focused ->
                 fieldFocused = focused
-                if (focused && !searchOpen) open(CLOSE_MS)
+                if (focused && !searchOpen) { tapTick(); open(CLOSE_MS) }
             },
             openSignal = openSignal,
             // A tap on the bar opens the search, also while it is closing (the keyboard turns
             // around and the bar springs back up from where it is).
-            onBarTap = { if (!searchOpen || keyboardLeaving) open(CLOSE_MS) },
+            onBarTap = { if (!searchOpen || keyboardLeaving) { tapTick(); open(CLOSE_MS) } },
             onBackBeforeKeyboard = {
                 // Only while the keyboard is not at rest: at rest it slides down on back and the
                 // search follows it (see above). Coming up or still on its way down, it would
@@ -1849,7 +1851,7 @@ private fun PauseScreen(
             // The buttons fade in over the keyboard's last stretch, so they arrive with it.
             val startIme = remember { ime }
             val buttonsAlpha = if (startIme <= 0) 1f else ((BUTTONS_FADE_SPAN - ime.toFloat() / startIme) / BUTTONS_FADE_SPAN).coerceIn(0f, 1f)
-            Box(Modifier.fillMaxSize().statusBarsPadding()) {
+            Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.statusBarsIgnoringVisibility)) {
                 Column(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.Center,
@@ -2017,7 +2019,7 @@ private fun AppMenuPopup(
                 shape = MenuDefaults.itemShape(0, actions).shape,
                 leadingIcon = { Icon(painterResource(R.drawable.ic_hourglass), contentDescription = null, modifier = Modifier.size(24.dp)) },
                 trailingContent = if (paused) {
-                    { Icon(Icons.Filled.Check, contentDescription = null) }
+                    { Icon(painterResource(R.drawable.ic_check), contentDescription = null) }
                 } else {
                     null
                 },
@@ -2028,7 +2030,7 @@ private fun AppMenuPopup(
                 shape = MenuDefaults.itemShape(1, actions).shape,
                 leadingIcon = { Icon(painterResource(R.drawable.ic_star), contentDescription = null, modifier = Modifier.size(24.dp)) },
                 trailingContent = if (favourite) {
-                    { Icon(Icons.Filled.Check, contentDescription = null) }
+                    { Icon(painterResource(R.drawable.ic_check), contentDescription = null) }
                 } else {
                     null
                 },
@@ -2037,14 +2039,14 @@ private fun AppMenuPopup(
                 onClick = { onDismiss(); menu.onAppInfo(app) },
                 text = { Text(stringResource(R.string.app_info)) },
                 shape = MenuDefaults.itemShape(2, actions).shape,
-                leadingIcon = { Icon(Icons.Outlined.Info, contentDescription = null) },
+                leadingIcon = { Icon(painterResource(R.drawable.ic_info), contentDescription = null) },
             )
             if (canUninstall) {
                 DropdownMenuItem(
                     onClick = { onDismiss(); menu.onUninstall(app) },
                     text = { Text(stringResource(R.string.uninstall)) },
                     shape = MenuDefaults.itemShape(3, actions).shape,
-                    leadingIcon = { Icon(Icons.Outlined.Delete, contentDescription = null) },
+                    leadingIcon = { Icon(painterResource(R.drawable.ic_delete), contentDescription = null) },
                 )
             }
         }
@@ -2307,7 +2309,7 @@ private fun SearchField(
                     modifier = Modifier.height(SearchBarDefaults.InputFieldHeight),
                 ) {
                     Spacer(Modifier.width(16.dp))
-                    Icon(Icons.Filled.Search, contentDescription = null, tint = scheme.onSurface)
+                    Icon(painterResource(R.drawable.ic_search), contentDescription = null, tint = scheme.onSurface)
                     Spacer(Modifier.width(12.dp))
                     Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
                         if (text.text.isEmpty()) {
@@ -2322,7 +2324,7 @@ private fun SearchField(
                     }
                     if (text.text.isNotEmpty()) {
                         IconButton(onClick = { text.clearText() }) {
-                            Icon(Icons.Filled.Close, contentDescription = "Clear", tint = scheme.onSurfaceVariant)
+                            Icon(painterResource(R.drawable.ic_close), contentDescription = "Clear", tint = scheme.onSurfaceVariant)
                         }
                         Spacer(Modifier.width(4.dp))
                     } else {
