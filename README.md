@@ -73,3 +73,11 @@ to include it, and install that APK with `adb install -r` (Play Protect does not
 Whenever the recents screen opens, it goes straight back home. It only looks at which app's
 window comes to the front, never at screen content. The quick sideways swipe along the
 bottom bar switches apps without showing recents, so that isn't blocked.
+
+## Signing
+
+Android only updates an installed app with an APK signed by the same key. By default each
+machine signs with its own debug key, so an APK built on another machine needs an uninstall
+first. To avoid that, copy the same `app/signing/shared.keystore` (store and key password
+`simplelauncher`, alias `simplelauncher`) to every machine that builds; the build uses it when
+present. The folder is git-ignored.

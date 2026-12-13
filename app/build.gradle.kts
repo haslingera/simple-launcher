@@ -19,13 +19,28 @@ android {
         versionName = "1.0"
     }
 
+    // An optional shared key at app/signing/shared.keystore (not in git): put the same file on
+    // every machine that builds (cloud session, Mac, CI) and their APKs can update each other on
+    // the phone. Without it, builds use the machine's own debug key.
+    val sharedKeystore = file("signing/shared.keystore")
+    signingConfigs {
+        create("shared") {
+            storeFile = sharedKeystore
+            storePassword = "simplelauncher"
+            keyAlias = "simplelauncher"
+            keyPassword = "simplelauncher"
+        }
+    }
+    val appSigning = signingConfigs.getByName(if (sharedKeystore.exists()) "shared" else "debug")
+
     buildTypes {
+        debug {
+            signingConfig = appSigning
+        }
         release {
             isMinifyEnabled = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"))
-            // Signed with the debug key so `assembleRelease` gives an installable APK.
-            // Replace with your own signing config before publishing.
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = appSigning
         }
     }
     compileOptions {
