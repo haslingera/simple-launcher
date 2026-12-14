@@ -1,6 +1,31 @@
 package dev.simplelauncher
 
 import android.content.Intent
+import androidx.activity.BackEventCompat
+import androidx.activity.compose.PredictiveBackHandler
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.launch
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.text.input.clearText
+import androidx.compose.foundation.text.input.rememberTextFieldState
+import androidx.compose.material3.LargeFlexibleTopAppBar
+import androidx.compose.material3.SearchBar
+import androidx.compose.material3.SearchBarDefaults
+import androidx.compose.material3.SegmentedListItem
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.rememberSearchBarState
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -12,13 +37,9 @@ import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.ui.graphics.Shape
-import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.text.style.TextAlign
 import android.provider.Settings
-import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -44,7 +65,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RadioButton
@@ -88,7 +108,8 @@ fun SettingsPage(
 ) {
     val context = LocalContext.current
     val colors = MaterialTheme.colorScheme
-    BackHandler(onBack = onBack)
+    // Predictive back: the page shrinks and follows the swipe, and only goes when it's let go.
+    val closeBack = predictiveBack(enabled = true, onBack = onBack)
 
     // Things that change outside the app (home app, usage access, location) are re-read on resume.
     var resumed by remember { mutableIntStateOf(0) }
@@ -116,7 +137,9 @@ fun SettingsPage(
     var sub by rememberSaveable { mutableStateOf<String?>(null) }
     var query by rememberSaveable { mutableStateOf("") }
     val scroll = rememberScrollState()
-    BackHandler(enabled = sub != null) { sub = null }
+    // Back from a subpage: it shrinks away over the settings (composed later, so it wins).
+    var subBackCommitted by remember { mutableStateOf(false) }
+    val subBack = predictiveBack(enabled = sub != null) { subBackCommitted = true; sub = null }
     val version = remember {
         runCatching { context.packageManager.getPackageInfo(context.packageName, 0).versionName }.getOrNull().orEmpty()
     }
@@ -182,6 +205,7 @@ fun SettingsPage(
     Box(
         Modifier
             .fillMaxSize()
+            .predictiveBackTransform(closeBack)
             .background(colors.surfaceContainer)
             // The home screen underneath gets no taps.
             .pointerInput(Unit) { detectTapGestures { } },
@@ -190,15 +214,29 @@ fun SettingsPage(
             targetState = sub,
             transitionSpec = {
                 val inward = targetState != null
-                (slideInHorizontally { w -> if (inward) w / 4 else -w / 4 } + fadeIn()) togetherWith
-                    (slideOutHorizontally { w -> if (inward) -w / 4 else w / 4 } + fadeOut())
+                if (!inward && subBackCommitted) {
+                    // The subpage already shrank and faded with the back swipe.
+                    fadeIn() togetherWith ExitTransition.None
+                } else {
+                    (slideInHorizontally { w -> if (inward) w / 4 else -w / 4 } + fadeIn()) togetherWith
+                        (slideOutHorizontally { w -> if (inward) -w / 4 else w / 4 } + fadeOut())
+                }
             },
             label = "settings page",
         ) { page ->
+            LaunchedEffect(page) { if (page == null) { subBackCommitted = false; subBack.reset() } }
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .background(if (page != null) colors.surfaceDim else Color.Transparent)
+                    .then(if (page != null) Modifier.predictiveBackTransform(subBack) else Modifier)
+                    .background(colors.surfaceContainer),
+            ) {
             when (page) {
                 "favourite" -> AppPickerPage(
                     title = stringResource(R.string.favourite_title),
-                    apps = apps,
+                    // The current favourite first, like the paused ones.
+                    apps = remember(apps) { apps.sortedByDescending { it.key == favourite?.key } },
                     cachedIcon = vm::cachedIcon,
                     loadIcon = vm::icon,
                     noneLabel = stringResource(R.string.settings_favourite_none),
@@ -222,56 +260,66 @@ fun SettingsPage(
                         onBack = { sub = null },
                     )
                 }
-                else -> Column(
-                    Modifier
-                        .fillMaxSize()
-                        .verticalScroll(scroll)
-                        .windowInsetsPadding(WindowInsets.statusBarsIgnoringVisibility)
-                        .navigationBarsPadding()
-                        .imePadding()
-                        .padding(bottom = 32.dp),
-                ) {
-                    // No back button: the settings are a place of their own; back (or home) leaves.
-                    Row(
-                        Modifier.fillMaxWidth().padding(start = 28.dp, end = 20.dp, top = 40.dp, bottom = 24.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(
-                            stringResource(R.string.settings_title),
-                            style = MaterialTheme.typography.displaySmall,
-                            color = colors.onSurface,
-                            modifier = Modifier.weight(1f),
+                else -> {
+                    val bar = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
+                    Column(Modifier.fillMaxSize().nestedScroll(bar.nestedScrollConnection)) {
+                        // No back button: the settings are a place of their own; back (or home) leaves.
+                        LargeFlexibleTopAppBar(
+                            title = { Text(stringResource(R.string.settings_title)) },
+                            actions = {
+                                Image(
+                                    painterResource(R.drawable.ic_launcher_flower), null,
+                                    Modifier.padding(end = 12.dp).size(40.dp).clip(CircleShape),
+                                )
+                            },
+                            windowInsets = WindowInsets.statusBarsIgnoringVisibility,
+                            colors = TopAppBarDefaults.topAppBarColors(
+                                containerColor = colors.surfaceContainer,
+                                scrolledContainerColor = colors.surfaceContainer,
+                            ),
+                            scrollBehavior = bar,
                         )
-                        Box(
-                            Modifier.size(48.dp).clip(CircleShape).background(colors.surfaceBright),
-                            contentAlignment = Alignment.Center,
-                        ) { Image(painterResource(R.drawable.ic_launcher_flower), null, Modifier.size(48.dp)) }
-                    }
-                    SearchPill(query, { query = it }, stringResource(R.string.settings_search))
-                    Spacer(Modifier.height(16.dp))
-                    val q = query.trim()
-                    val shown = sections.map { (title, entries) ->
-                        title to if (q.isEmpty()) entries else entries.filter { it.matches(q) }
-                    }.filter { it.second.isNotEmpty() }
-                    if (shown.isEmpty()) {
-                        Text(
-                            stringResource(R.string.settings_no_results),
-                            style = MaterialTheme.typography.bodyLarge,
-                            color = colors.onSurfaceVariant,
-                            modifier = Modifier.fillMaxWidth().padding(32.dp),
-                            textAlign = TextAlign.Center,
-                        )
-                    }
-                    for ((title, entries) in shown) {
-                        Text(
-                            title,
-                            style = MaterialTheme.typography.titleSmall,
-                            color = colors.primary,
-                            modifier = Modifier.padding(start = 32.dp, top = 16.dp, bottom = 8.dp),
-                        )
-                        entries.forEachIndexed { i, e -> EntryRow(e, segmentShape(i, entries.size)) }
+                        Column(
+                            Modifier
+                                .fillMaxSize()
+                                .verticalScroll(scroll)
+                                .navigationBarsPadding()
+                                .imePadding()
+                                .padding(bottom = 32.dp),
+                        ) {
+                            Search(query, { query = it }, stringResource(R.string.settings_search))
+                            Spacer(Modifier.height(8.dp))
+                            val q = query.trim()
+                            val shown = sections.map { (title, entries) ->
+                                title to if (q.isEmpty()) entries else entries.filter { it.matches(q) }
+                            }.filter { it.second.isNotEmpty() }
+                            if (shown.isEmpty()) {
+                                Text(
+                                    stringResource(R.string.settings_no_results),
+                                    style = MaterialTheme.typography.bodyLarge,
+                                    color = colors.onSurfaceVariant,
+                                    modifier = Modifier.fillMaxWidth().padding(32.dp),
+                                    textAlign = TextAlign.Center,
+                                )
+                            }
+                            for ((title, entries) in shown) {
+                                Text(
+                                    title,
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = colors.primary,
+                                    modifier = Modifier.padding(start = 32.dp, top = 16.dp, bottom = 8.dp),
+                                )
+                                Column(
+                                    Modifier.padding(horizontal = 16.dp),
+                                    verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap),
+                                ) {
+                                    entries.forEachIndexed { i, e -> EntryRow(e, i, entries.size) }
+                                }
+                            }
+                        }
                     }
                 }
+            }
             }
         }
     }
@@ -307,71 +355,64 @@ private class Entry(
     fun matches(q: String) = title.contains(q, ignoreCase = true) || subtitle?.contains(q, ignoreCase = true) == true
 }
 
-/**
- * Material 3 Expressive's segmented list: each row is its own card, 2dp apart, with big corners
- * only where the group starts and ends.
- */
-private fun segmentShape(index: Int, count: Int): RoundedCornerShape {
-    val big = 24.dp
-    val small = 4.dp
-    return RoundedCornerShape(
-        topStart = if (index == 0) big else small,
-        topEnd = if (index == 0) big else small,
-        bottomStart = if (index == count - 1) big else small,
-        bottomEnd = if (index == count - 1) big else small,
-    )
-}
-
+/** A setting as a Material 3 Expressive segmented list item (its own card in the group). */
 @Composable
-private fun EntryRow(e: Entry, shape: Shape) {
+private fun EntryRow(e: Entry, index: Int, count: Int) {
     val colors = MaterialTheme.colorScheme
-    ListItem(
-        leadingContent = { Icon(painterResource(e.icon), null, tint = colors.onSurfaceVariant) },
-        headlineContent = { Text(e.title) },
-        supportingContent = e.subtitle?.takeIf { it.isNotEmpty() }?.let { { Text(it) } },
-        trailingContent = e.checked?.let { { Switch(checked = it, onCheckedChange = null) } },
-        colors = ListItemDefaults.colors(containerColor = colors.surfaceBright),
-        modifier = Modifier
-            .padding(horizontal = 16.dp, vertical = 1.dp)
-            .clip(shape)
-            .then(if (e.onClick != null) Modifier.clickable(onClick = e.onClick) else Modifier),
-    )
-}
-
-/** The rounded search field at the top of the settings and the app lists. */
-@Composable
-private fun SearchPill(query: String, onQuery: (String) -> Unit, placeholder: String) {
-    val colors = MaterialTheme.colorScheme
-    Row(
-        Modifier
-            .padding(horizontal = 16.dp)
-            .fillMaxWidth()
-            .height(56.dp)
-            .clip(CircleShape)
-            .background(colors.surfaceBright)
-            .padding(start = 20.dp, end = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Icon(painterResource(R.drawable.ic_search), null, tint = colors.onSurfaceVariant)
-        Spacer(Modifier.width(16.dp))
-        BasicTextField(
-            value = query,
-            onValueChange = onQuery,
-            singleLine = true,
-            textStyle = MaterialTheme.typography.bodyLarge.copy(color = colors.onSurface),
-            cursorBrush = SolidColor(colors.primary),
-            modifier = Modifier.weight(1f),
-            decorationBox = { inner ->
-                Box(contentAlignment = Alignment.CenterStart) {
-                    if (query.isEmpty()) Text(placeholder, style = MaterialTheme.typography.bodyLarge, color = colors.onSurfaceVariant)
-                    inner()
-                }
-            },
-        )
-        if (query.isNotEmpty()) IconButton(onClick = { onQuery("") }) {
-            Icon(painterResource(R.drawable.ic_close), stringResource(R.string.clear_search), tint = colors.onSurfaceVariant)
-        }
+    val shapes = ListItemDefaults.segmentedShapes(index, count)
+    val leading: @Composable () -> Unit = { Icon(painterResource(e.icon), null, tint = colors.onSurfaceVariant) }
+    val supporting: (@Composable () -> Unit)? = e.subtitle?.takeIf { it.isNotEmpty() }?.let { { Text(it) } }
+    when {
+        e.checked != null -> SegmentedListItem(
+            checked = e.checked,
+            onCheckedChange = { e.onClick?.invoke() },
+            shapes = shapes,
+            leadingContent = leading,
+            supportingContent = supporting,
+            trailingContent = { Switch(checked = e.checked, onCheckedChange = null) },
+        ) { Text(e.title) }
+        e.onClick != null -> SegmentedListItem(
+            onClick = e.onClick,
+            shapes = shapes,
+            leadingContent = leading,
+            supportingContent = supporting,
+        ) { Text(e.title) }
+        else -> SegmentedListItem(
+            shapes = shapes,
+            leadingContent = leading,
+            supportingContent = supporting,
+        ) { Text(e.title) }
     }
+}
+
+/** Material's search bar (collapsed form) at the top of the settings and the app lists. */
+@Composable
+private fun Search(query: String, onQuery: (String) -> Unit, placeholder: String) {
+    val colors = MaterialTheme.colorScheme
+    val field = rememberTextFieldState(query)
+    LaunchedEffect(field) { snapshotFlow { field.text.toString() }.collect { onQuery(it) } }
+    val state = rememberSearchBarState()
+    SearchBar(
+        state = state,
+        inputField = {
+            SearchBarDefaults.InputField(
+                textFieldState = field,
+                searchBarState = state,
+                onSearch = { },
+                placeholder = { Text(placeholder) },
+                leadingIcon = { Icon(painterResource(R.drawable.ic_search), null) },
+                trailingIcon = if (query.isNotEmpty()) {
+                    {
+                        IconButton(onClick = { field.clearText() }) {
+                            Icon(painterResource(R.drawable.ic_close), stringResource(R.string.clear_search))
+                        }
+                    }
+                } else null,
+            )
+        },
+        colors = SearchBarDefaults.colors(containerColor = colors.surface),
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+    )
 }
 
 /** A page listing every app, with a search: pick one (with "None"), or switch several on. */
@@ -392,36 +433,35 @@ private fun AppPickerPage(
     var query by rememberSaveable { mutableStateOf("") }
     val q = query.trim()
     val shown = remember(apps, q) { if (q.isEmpty()) apps else apps.filter { it.label.contains(q, ignoreCase = true) } }
-    Column(
-        Modifier
-            .fillMaxSize()
-            .windowInsetsPadding(WindowInsets.statusBarsIgnoringVisibility)
-            .imePadding(),
-    ) {
-        Row(Modifier.height(64.dp).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = onBack) {
-                Icon(painterResource(R.drawable.ic_arrow_back), stringResource(R.string.settings_back), tint = colors.onSurface)
-            }
-        }
-        Text(
-            title,
-            style = MaterialTheme.typography.displaySmall,
-            color = colors.onSurface,
-            modifier = Modifier.padding(start = 28.dp, end = 28.dp, top = 8.dp, bottom = 24.dp),
+    val bar = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
+    Column(Modifier.fillMaxSize().nestedScroll(bar.nestedScrollConnection).imePadding()) {
+        LargeFlexibleTopAppBar(
+            title = { Text(title) },
+            navigationIcon = {
+                IconButton(onClick = onBack) {
+                    Icon(painterResource(R.drawable.ic_arrow_back), stringResource(R.string.settings_back))
+                }
+            },
+            windowInsets = WindowInsets.statusBarsIgnoringVisibility,
+            colors = TopAppBarDefaults.topAppBarColors(
+                containerColor = colors.surfaceContainer,
+                scrolledContainerColor = colors.surfaceContainer,
+            ),
+            scrollBehavior = bar,
         )
-        SearchPill(query, { query = it }, stringResource(R.string.settings_search_apps))
+        Search(query, { query = it }, stringResource(R.string.settings_search_apps))
         LazyColumn(
-            Modifier.fillMaxSize(),
+            Modifier.fillMaxSize().padding(horizontal = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap),
             contentPadding = WindowInsets.navigationBars.asPaddingValues().let {
                 PaddingValues(top = 16.dp, bottom = it.calculateBottomPadding() + 32.dp)
             },
         ) {
             if (noneLabel != null && q.isEmpty()) {
                 item(key = "none") {
-                    PickerRow(
-                        icon = null, label = noneLabel, on = apps.none(selected), multi = false,
-                        shape = segmentShape(0, 1), onClick = { onToggle(null) },
-                    )
+                    PickerRow(icon = null, label = noneLabel, on = apps.none(selected), multi = false, index = 0, count = 1) {
+                        onToggle(null)
+                    }
                     Spacer(Modifier.height(12.dp))
                 }
             }
@@ -436,31 +476,33 @@ private fun AppPickerPage(
             }
             itemsIndexed(shown, key = { _, app -> app.key }) { i, app ->
                 val icon by produceState(cachedIcon(app), app.key) { if (value == null) value = loadIcon(app, iconPx) }
-                PickerRow(
-                    icon = icon, label = app.label, on = selected(app), multi = multi,
-                    shape = segmentShape(i, shown.size), onClick = { onToggle(app) },
-                )
+                PickerRow(icon = icon, label = app.label, on = selected(app), multi = multi, index = i, count = shown.size) {
+                    onToggle(app)
+                }
             }
         }
     }
 }
 
 @Composable
-private fun PickerRow(icon: ImageBitmap?, label: String, on: Boolean, multi: Boolean, shape: Shape, onClick: () -> Unit) {
-    val colors = MaterialTheme.colorScheme
-    ListItem(
-        leadingContent = {
-            Box(Modifier.size(40.dp)) { icon?.let { Image(it, null, Modifier.size(40.dp)) } }
-        },
-        headlineContent = { Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-        trailingContent = {
-            if (multi) Switch(checked = on, onCheckedChange = null) else RadioButton(selected = on, onClick = null)
-        },
-        colors = ListItemDefaults.colors(containerColor = colors.surfaceBright),
-        modifier = Modifier
-            .padding(horizontal = 16.dp, vertical = 1.dp)
-            .clip(shape)
-            .clickable(onClick = onClick),
+private fun PickerRow(icon: ImageBitmap?, label: String, on: Boolean, multi: Boolean, index: Int, count: Int, onClick: () -> Unit) {
+    val shapes = ListItemDefaults.segmentedShapes(index, count)
+    val leading: @Composable () -> Unit = { Box(Modifier.size(40.dp)) { icon?.let { Image(it, null, Modifier.size(40.dp)) } } }
+    val label: @Composable () -> Unit = { Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+    if (multi) SegmentedListItem(
+        checked = on,
+        onCheckedChange = { onClick() },
+        shapes = shapes,
+        leadingContent = leading,
+        trailingContent = { Switch(checked = on, onCheckedChange = null) },
+        content = label,
+    ) else SegmentedListItem(
+        selected = on,
+        onClick = onClick,
+        shapes = shapes,
+        leadingContent = leading,
+        trailingContent = { RadioButton(selected = on, onClick = null) },
+        content = label,
     )
 }
 
@@ -469,3 +511,50 @@ private fun languageName(tag: String): String =
     if (tag.isEmpty()) stringResource(R.string.settings_language_system)
     else Language.options.firstOrNull { it.first == tag }?.second ?: tag
 
+/** How far a predictive back swipe has gone ([progress], 0..1), from which edge, and the fade once let go. */
+private class BackProgress {
+    val progress = Animatable(0f)
+    val exit = Animatable(0f)
+    var fromLeft by mutableStateOf(true)
+    suspend fun reset() {
+        progress.snapTo(0f)
+        exit.snapTo(0f)
+    }
+}
+
+/**
+ * Android's predictive back: while swiping, the page follows the gesture; let go and it fades
+ * away before [onBack] runs, cancel and it springs back. A plain back press just fades it.
+ */
+@Composable
+private fun predictiveBack(enabled: Boolean, onBack: () -> Unit): BackProgress {
+    val state = remember { BackProgress() }
+    val scope = rememberCoroutineScope()
+    val currentOnBack by rememberUpdatedState(onBack)
+    PredictiveBackHandler(enabled) { events ->
+        try {
+            events.collect { e ->
+                state.fromLeft = e.swipeEdge == BackEventCompat.EDGE_LEFT
+                state.progress.snapTo(e.progress)
+            }
+            state.exit.animateTo(1f, tween(150))
+            currentOnBack()
+        } catch (c: CancellationException) {
+            scope.launch { state.progress.animateTo(0f, spring(stiffness = Spring.StiffnessMediumLow)) }
+            throw c
+        }
+    }
+    return state
+}
+
+/** Material's predictive back motion: shrink to 90%, shift 8dp with the swipe, round the corners. */
+private fun Modifier.predictiveBackTransform(state: BackProgress): Modifier = graphicsLayer {
+    val p = state.progress.value
+    val scale = 1f - 0.1f * p
+    scaleX = scale
+    scaleY = scale
+    translationX = (if (state.fromLeft) 1f else -1f) * 8.dp.toPx() * p
+    alpha = 1f - state.exit.value
+    shape = RoundedCornerShape(32.dp * p)
+    clip = p > 0f
+}

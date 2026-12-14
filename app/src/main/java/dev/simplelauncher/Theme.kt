@@ -2,7 +2,8 @@ package dev.simplelauncher
 
 import android.os.Build
 import androidx.compose.material3.ColorScheme
-import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.MaterialExpressiveTheme
+import androidx.compose.material3.MotionScheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.foundation.isSystemInDarkTheme
@@ -27,7 +28,8 @@ fun LauncherTheme(dark: Boolean = isSystemInDarkTheme(), content: @Composable ()
         dark -> darkColorScheme()
         else -> lightColorScheme()
     }
-    MaterialTheme(colorScheme = colors, content = content)
+    // Material 3 Expressive: its motion (springs) and component styles everywhere.
+    MaterialExpressiveTheme(colorScheme = colors, motionScheme = MotionScheme.expressive(), content = content)
 }
 
 /** As [repairDarkScheme], for the light scheme: text roles must be dark, surfaces light. */
