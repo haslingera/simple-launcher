@@ -1,0 +1,159 @@
+<resources>
+    <string name="app_name">Simple Launcher</string>
+    <string name="search_placeholder">Apps zoeken</string>
+    <string name="search_web">Zoek op %1$s naar ‘%2$s’</string>
+    <string name="the_web">het web</string>
+    <string name="engine_title">Zoekmachine</string>
+    <string name="engine_first_title">Zoek op het web met</string>
+    <string name="screen_time_card">Schermtijd</string>
+    <string name="screen_time_allow">Tik om je schermtijd te zien</string>
+    <string name="screen_time_open">Vandaag op je telefoon</string>
+    <string name="weather_tap">Tik om het weer te zien</string>
+    <string name="weather_loading">Weer laden</string>
+    <string name="weather_credit">Weergegevens van Open-Meteo</string>
+    <string name="not_used_today">Vandaag niet gebruikt</string>
+    <string name="app_info">App-info</string>
+    <string name="uninstall">Verwijderen</string>
+    <string name="more_results">Nog %1$d</string>
+    <string name="settings_title">Instellingen</string>
+    <string name="not_set">Niet ingesteld</string>
+    <string name="blocker_label">Recente apps blokkeren</string>
+    <string name="blocker_description">Stuurt je terug naar het startscherm zodra het overzicht met recente apps opent, zodat je niet meteen terugspringt naar de apps die je net hebt verlaten. Simple Launcher kijkt alleen welk app-venster naar voren komt en leest nooit wat er op je scherm staat.</string>
+    <string name="blocker_title">Recente apps blokkeren</string>
+    <string name="blocker_on">Aan</string>
+    <string name="blocker_off">Uit · zet het aan bij Toegankelijkheid</string>
+    <string name="pause_before_opening">Pauze voor het openen</string>
+    <string name="pause_title">%1$s openen?</string>
+    <string name="pause_usage">Vandaag %1$s, %2$s</string>
+    <plurals name="pause_opened">
+        <item quantity="one">één keer geopend</item>
+        <item quantity="other">%d keer geopend</item>
+    </plurals>
+    <string name="pause_not_opened">Vandaag nog niet geopend</string>
+    <plurals name="pause_opened_today">
+        <item quantity="one">Vandaag één keer geopend</item>
+        <item quantity="other">Vandaag %d keer geopend</item>
+    </plurals>
+    <string name="pause_dont_open">Niet openen</string>
+    <string name="pause_open_in">Openen over %1$ds</string>
+    <string name="pause_open">Openen</string>
+    <string name="pause_breathe_in">Adem in</string>
+    <string name="pause_breathe_out">Adem uit</string>
+    <string name="favourite_on_home">Favoriet op startscherm</string>
+    <string name="favourite_title">Favoriete app</string>
+    <string name="favourite_hint">Houd een app in de zoekresultaten ingedrukt om hem in te stellen</string>
+    <string name="favourite_remove">%1$s · tik om te verwijderen</string>
+    <string name="favourite_open">%1$s openen</string>
+    <!-- Onboarding -->
+    <string name="ob_welcome_title">Minder telefoon, meer leven</string>
+    <string name="ob_welcome_body">Je telefoon is gemaakt om je te laten blijven scrollen. Dit startscherm niet. Geen muur van apps die om je aandacht vragen, alleen wat je nodig hebt, op het moment dat je ernaar zoekt.</string>
+    <string name="ob_welcome_go">Laten we beginnen</string>
+    <string name="ob_home_title">Maak er je thuis van</string>
+    <string name="ob_home_body">Elke keer dat je op home drukt, kom je op een rustige plek terecht in plaats van bij een raster vol iconen. In dat kleine moment van rust beginnen betere gewoontes.</string>
+    <string name="ob_home_go">Instellen als startscherm</string>
+    <string name="ob_later">Misschien later</string>
+    <string name="ob_time_title">Zie waar je tijd blijft</string>
+    <string name="ob_time_body">We laten je rustig zien hoeveel tijd je vandaag op je telefoon hebt doorgebracht, precies waar je het ziet. Geen oordeel, gewoon een vriendelijk duwtje. Android vraagt je om dit toe te staan in de instellingen.</string>
+    <string name="ob_time_go">Mijn schermtijd tonen</string>
+    <string name="ob_time_today">Vandaag op je telefoon</string>
+    <string name="ob_weather_title">Even kijken, dan wegleggen</string>
+    <string name="ob_weather_body">Even het weer checken hoeft geen twintig minuten scrollen te worden. Het staat gewoon op je startscherm, dus je kijkt en gaat weer verder. We gebruiken alleen je globale locatie.</string>
+    <string name="ob_weather_go">Weer tonen</string>
+    <string name="ob_pause_title">Welke apps trekken je erin?</string>
+    <string name="ob_pause_body">Kies de apps die je zonder nadenken opent. Voordat ze openen, krijg je één rustige ademhaling om jezelf af te vragen: wil ik dit nu echt?</string>
+    <plurals name="ob_pause_go">
+        <item quantity="one">Pauze toevoegen aan %d app</item>
+        <item quantity="other">Pauze toevoegen aan %d apps</item>
+    </plurals>
+    <string name="ob_fav_title">Eén app, altijd dichtbij</string>
+    <string name="ob_fav_body">Niet elke app leidt af. Kies de app die je dag echt beter maakt, zoals muziek, kaarten of je camera. Die krijgt een eigen plekje naast de zoekbalk, altijd binnen handbereik.</string>
+    <string name="ob_fav_go">%1$s dichtbij houden</string>
+    <string name="ob_done_title">Welkom bij een rustigere telefoon</string>
+    <string name="ob_done_body">Veeg omhoog of tik op de zoekbalk als je een app nodig hebt, en typ ‘instellingen’ om later iets te wijzigen. Heb je geen app nodig? Leg je telefoon weg en geniet van het moment.</string>
+    <string name="ob_done_go">Aan de slag</string>
+    <string name="ob_continue">Doorgaan</string>
+    <string name="ob_not_now">Niet nu</string>
+    <!-- Durations: "2h 14m", "3h", "14m" -->
+    <string name="duration_hm">%1$d u %2$d min</string>
+    <string name="duration_h">%1$d u</string>
+    <string name="duration_m">%1$d min</string>
+    <!-- Weather (WMO codes from Open-Meteo) -->
+    <string name="weather_now">Nu</string>
+    <string name="weather_today">Vandaag</string>
+    <string name="weather_sunny">Zonnig</string>
+    <string name="weather_clear">Helder</string>
+    <string name="weather_mostly_sunny">Overwegend zonnig</string>
+    <string name="weather_mostly_clear">Overwegend helder</string>
+    <string name="weather_partly_cloudy">Half bewolkt</string>
+    <string name="weather_overcast">Bewolkt</string>
+    <string name="weather_foggy">Mistig</string>
+    <string name="weather_drizzle">Motregen</string>
+    <string name="weather_icy_drizzle">Aanvriezende motregen</string>
+    <string name="weather_light_rain">Lichte regen</string>
+    <string name="weather_rain">Regen</string>
+    <string name="weather_heavy_rain">Zware regen</string>
+    <string name="weather_freezing_rain">IJzel</string>
+    <string name="weather_light_snow">Lichte sneeuw</string>
+    <string name="weather_snow">Sneeuw</string>
+    <string name="weather_heavy_snow">Zware sneeuw</string>
+    <string name="weather_snow_grains">Motsneeuw</string>
+    <string name="weather_rain_showers">Regenbuien</string>
+    <string name="weather_heavy_showers">Zware buien</string>
+    <string name="weather_snow_showers">Sneeuwbuien</string>
+    <string name="weather_thunderstorm">Onweer</string>
+    <string name="weather_hailstorm">Hagelbui</string>
+    <!-- Search: the row that opens the settings. Keywords: comma-separated words that show it (matched from the start). -->
+    <string name="settings_row">Instellingen van Simple Launcher</string>
+    <string name="settings_keywords">instellingen,voorkeuren,opties,settings,simple launcher</string>
+    <!-- Suggesting apps to pause -->
+    <plurals name="suggest_opened_today">
+        <item quantity="one">Je hebt %1$s vandaag één keer geopend.</item>
+        <item quantity="other">Je hebt %1$s vandaag %2$d keer geopend.</item>
+    </plurals>
+    <string name="suggest_week">%1$s: %2$s in de afgelopen 7 dagen.</string>
+    <string name="suggest_question">Een korte pauze toevoegen voordat de app opent?</string>
+    <string name="suggest_add">Pauze toevoegen</string>
+    <string name="suggest_not_now">Niet nu</string>
+    <string name="suggest_added">%1$s pauzeert nu voordat de app opent</string>
+    <string name="suggest_declined">%1$s wordt de komende twee weken niet meer voorgesteld</string>
+    <!-- Weekly check-in -->
+    <string name="weekly_title">Jouw week</string>
+    <string name="weekly_body">Hier ging deze week de meeste tijd naartoe. Wil je bij een van deze apps een pauze toevoegen?</string>
+    <plurals name="weekly_stat">
+        <item quantity="one">%1$s deze week · één keer geopend</item>
+        <item quantity="other">%1$s deze week · %2$d keer geopend</item>
+    </plurals>
+    <string name="weekly_save">Opslaan</string>
+    <string name="weekly_keep">Zo laten</string>
+    <!-- Settings page -->
+    <string name="settings_back">Terug</string>
+    <string name="settings_section_home">Startscherm</string>
+    <string name="settings_home_app">Startscherm-app</string>
+    <string name="settings_home_app_on">Simple Launcher is je startscherm-app</string>
+    <string name="settings_home_app_off">Tik om Simple Launcher je startscherm-app te maken</string>
+    <string name="settings_favourite_none">Geen</string>
+    <string name="settings_weather">Weer</string>
+    <string name="settings_weather_sub">Gebruikt je globale locatie</string>
+    <string name="settings_screen_time">Schermtijd</string>
+    <string name="settings_screen_time_sub">Zichtbaar op je startscherm</string>
+    <string name="settings_section_mindful">Bewust gebruik</string>
+    <string name="settings_paused">Apps met pauze</string>
+    <plurals name="settings_paused_count">
+        <item quantity="one">%d app pauzeert voor het openen</item>
+        <item quantity="other">%d apps pauzeren voor het openen</item>
+    </plurals>
+    <string name="settings_paused_none">Nog geen</string>
+    <string name="settings_suggest">Apps voorstellen om te pauzeren</string>
+    <string name="settings_suggest_sub">Als je een app vaak opent</string>
+    <string name="settings_weekly">Wekelijkse terugblik</string>
+    <string name="settings_weekly_sub">Elke zondag een korte terugblik</string>
+    <string name="settings_section_search">Zoeken</string>
+    <string name="settings_web_search">Zoeken op het web</string>
+    <string name="settings_section_language">Taal</string>
+    <string name="settings_language">Taal</string>
+    <string name="settings_language_system">Systeemstandaard</string>
+    <string name="settings_section_about">Over</string>
+    <string name="settings_intro">Introductie opnieuw bekijken</string>
+    <string name="settings_version">Versie %1$s</string>
+    <string name="settings_done">Klaar</string>
+</resources>

@@ -2431,8 +2431,12 @@ private val IconInset = 8.dp
 /** Whether [query] asks for the settings: the start of one of the comma-separated [keywords]. */
 internal fun matchesSettings(query: String, keywords: String): Boolean {
     val q = normalize(query.trim())
-    if (q.length < 3) return false
-    return (keywords.split(',') + "settings" + "simple launcher").any { normalize(it.trim()).startsWith(q) }
+    if (q.length < 2) return false
+    // From 3 letters on, the start of a word; shorter only a whole word (e.g. 設定, 설정, 设置).
+    return (keywords.split(',') + "settings" + "simple launcher").any {
+        val k = normalize(it.trim())
+        k.startsWith(q) && (q.length >= 3 || k == q)
+    }
 }
 
 /** A suggestion to pause the top match, right above the search bar; once answered, a short note. */

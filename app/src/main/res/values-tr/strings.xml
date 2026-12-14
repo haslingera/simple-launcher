@@ -1,0 +1,159 @@
+<resources>
+    <string name="app_name">Simple Launcher</string>
+    <string name="search_placeholder">Uygulama ara</string>
+    <string name="search_web">“%2$s” için %1$s araması</string>
+    <string name="the_web">web</string>
+    <string name="engine_title">Arama motoru</string>
+    <string name="engine_first_title">Web araması için seç</string>
+    <string name="screen_time_card">Ekran süresi</string>
+    <string name="screen_time_allow">Ekran süresini görmek için dokun</string>
+    <string name="screen_time_open">Bugün telefonda</string>
+    <string name="weather_tap">Hava durumunu görmek için dokun</string>
+    <string name="weather_loading">Hava durumu yükleniyor</string>
+    <string name="weather_credit">Hava durumu verileri: Open-Meteo</string>
+    <string name="not_used_today">Bugün kullanılmadı</string>
+    <string name="app_info">Uygulama bilgileri</string>
+    <string name="uninstall">Kaldır</string>
+    <string name="more_results">%1$d tane daha</string>
+    <string name="settings_title">Ayarlar</string>
+    <string name="not_set">Ayarlanmadı</string>
+    <string name="blocker_label">Son uygulamaları engelle</string>
+    <string name="blocker_description">Son uygulamalar ekranı her açıldığında seni ana ekrana geri götürür; böylece az önce çıktığın uygulamalara geri dönemezsin. Simple Launcher yalnızca hangi uygulamanın penceresinin öne geldiğine bakar, ekranındakileri asla okumaz.</string>
+    <string name="blocker_title">Son uygulamaları engelle</string>
+    <string name="blocker_on">Açık</string>
+    <string name="blocker_off">Kapalı · Erişilebilirlik ayarlarından aç</string>
+    <string name="pause_before_opening">Açmadan önce mola</string>
+    <string name="pause_title">%1$s açılsın mı?</string>
+    <string name="pause_usage">Bugün %1$s, %2$s</string>
+    <plurals name="pause_opened">
+        <item quantity="one">bir kez açıldı</item>
+        <item quantity="other">%d kez açıldı</item>
+    </plurals>
+    <string name="pause_not_opened">Bugün açılmadı</string>
+    <plurals name="pause_opened_today">
+        <item quantity="one">Bugün bir kez açıldı</item>
+        <item quantity="other">Bugün %d kez açıldı</item>
+    </plurals>
+    <string name="pause_dont_open">Açma</string>
+    <string name="pause_open_in">%1$ds sonra aç</string>
+    <string name="pause_open">Aç</string>
+    <string name="pause_breathe_in">Nefes al</string>
+    <string name="pause_breathe_out">Nefes ver</string>
+    <string name="favourite_on_home">Ana ekranda favori</string>
+    <string name="favourite_title">Favori uygulama</string>
+    <string name="favourite_hint">Ayarlamak için aramada bir uygulamaya uzun bas</string>
+    <string name="favourite_remove">%1$s · kaldırmak için dokun</string>
+    <string name="favourite_open">%1$s uygulamasını aç</string>
+    <!-- Onboarding -->
+    <string name="ob_welcome_title">Daha az telefon, daha çok hayat</string>
+    <string name="ob_welcome_body">Telefonun, seni durmadan kaydırman için tasarlandı. Bu ana ekran öyle değil. Dikkatini isteyen bir uygulama duvarı yok; sadece aradığında, ihtiyacın olan şey var.</string>
+    <string name="ob_welcome_go">Hadi başlayalım</string>
+    <string name="ob_home_title">Ana ekranın olsun</string>
+    <string name="ob_home_body">Ana ekrana her döndüğünde, bir simge ızgarası yerine sakin bir yere varacaksın. Daha iyi alışkanlıklar o küçük sakinlik anında başlar.</string>
+    <string name="ob_home_go">Ana ekranım yap</string>
+    <string name="ob_later">Belki sonra</string>
+    <string name="ob_time_title">Zamanın nereye gidiyor, gör</string>
+    <string name="ob_time_body">Bugün telefonda ne kadar zaman geçirdiğini, kolayca göreceğin bir yerde nazikçe göstereceğiz. Yargılamak yok, sadece dostça bir hatırlatma. Android bunun için ayarlarında izin isteyecek.</string>
+    <string name="ob_time_go">Ekran süremi göster</string>
+    <string name="ob_time_today">Bugün telefonda</string>
+    <string name="ob_weather_title">Bir bak, sonra bırak</string>
+    <string name="ob_weather_body">Hava durumuna bakmak yirmi dakikalık bir kaydırmaya dönüşmemeli. Hava durumu tam burada, ana ekranında; bakar ve yoluna devam edersin. Sadece yaklaşık konumunu kullanırız.</string>
+    <string name="ob_weather_go">Hava durumunu göster</string>
+    <string name="ob_pause_title">Hangi uygulamalar seni içine çekiyor?</string>
+    <string name="ob_pause_body">Düşünmeden açtıklarını seç. Açılmadan önce, kendine “Bunu şu an gerçekten istiyor muyum?” diye sormak için yavaş bir nefeslik zamanın olacak.</string>
+    <plurals name="ob_pause_go">
+        <item quantity="one">%d uygulamaya mola ekle</item>
+        <item quantity="other">%d uygulamaya mola ekle</item>
+    </plurals>
+    <string name="ob_fav_title">Tek uygulama, hep yakında</string>
+    <string name="ob_fav_body">Her uygulama dikkat dağıtmaz. Gününü gerçekten güzelleştireni seç; müzik, harita ya da kamera gibi. Arama çubuğunun yanında kendine ait bir yeri olur, sadece bir dokunuş uzağında.</string>
+    <string name="ob_fav_go">%1$s yakında kalsın</string>
+    <string name="ob_done_title">Daha sakin bir telefona hoş geldin</string>
+    <string name="ob_done_body">Bir uygulamaya ihtiyacın olduğunda yukarı kaydır ya da arama çubuğuna dokun. Daha sonra bir şeyi değiştirmek için “ayarlar” yazman yeterli. Uygulamaya ihtiyacın olmadığında telefonu bırak ve anın tadını çıkar.</string>
+    <string name="ob_done_go">Başla</string>
+    <string name="ob_continue">Devam</string>
+    <string name="ob_not_now">Şimdi değil</string>
+    <!-- Durations: "2h 14m", "3h", "14m" -->
+    <string name="duration_hm">%1$d sa %2$d dk</string>
+    <string name="duration_h">%1$d sa</string>
+    <string name="duration_m">%1$d dk</string>
+    <!-- Weather (WMO codes from Open-Meteo) -->
+    <string name="weather_now">Şimdi</string>
+    <string name="weather_today">Bugün</string>
+    <string name="weather_sunny">Güneşli</string>
+    <string name="weather_clear">Açık</string>
+    <string name="weather_mostly_sunny">Çoğunlukla güneşli</string>
+    <string name="weather_mostly_clear">Çoğunlukla açık</string>
+    <string name="weather_partly_cloudy">Parçalı bulutlu</string>
+    <string name="weather_overcast">Kapalı</string>
+    <string name="weather_foggy">Sisli</string>
+    <string name="weather_drizzle">Çisenti</string>
+    <string name="weather_icy_drizzle">Donan çisenti</string>
+    <string name="weather_light_rain">Hafif yağmur</string>
+    <string name="weather_rain">Yağmur</string>
+    <string name="weather_heavy_rain">Şiddetli yağmur</string>
+    <string name="weather_freezing_rain">Donan yağmur</string>
+    <string name="weather_light_snow">Hafif kar</string>
+    <string name="weather_snow">Kar</string>
+    <string name="weather_heavy_snow">Yoğun kar</string>
+    <string name="weather_snow_grains">Kar taneleri</string>
+    <string name="weather_rain_showers">Sağanak yağmur</string>
+    <string name="weather_heavy_showers">Şiddetli sağanak</string>
+    <string name="weather_snow_showers">Kar sağanağı</string>
+    <string name="weather_thunderstorm">Gök gürültülü fırtına</string>
+    <string name="weather_hailstorm">Dolu fırtınası</string>
+    <!-- Search: the row that opens the settings. Keywords: comma-separated words that show it (matched from the start). -->
+    <string name="settings_row">Simple Launcher ayarları</string>
+    <string name="settings_keywords">ayarlar,tercihler,seçenekler,secenekler,settings,simple launcher</string>
+    <!-- Suggesting apps to pause -->
+    <plurals name="suggest_opened_today">
+        <item quantity="one">Bugün %1$s uygulamasını bir kez açtın.</item>
+        <item quantity="other">Bugün %1$s uygulamasını %2$d kez açtın.</item>
+    </plurals>
+    <string name="suggest_week">%1$s: son 7 günde %2$s.</string>
+    <string name="suggest_question">Açılmadan önce kısa bir mola eklensin mi?</string>
+    <string name="suggest_add">Mola ekle</string>
+    <string name="suggest_not_now">Şimdi değil</string>
+    <string name="suggest_added">%1$s artık açılmadan önce mola verecek</string>
+    <string name="suggest_declined">%1$s iki hafta boyunca tekrar önerilmeyecek</string>
+    <!-- Weekly check-in -->
+    <string name="weekly_title">Haftan</string>
+    <string name="weekly_body">Bu hafta zamanının çoğu buraya gitti. Bunlardan birine mola eklemek ister misin?</string>
+    <plurals name="weekly_stat">
+        <item quantity="one">Bu hafta %1$s · bir kez açıldı</item>
+        <item quantity="other">Bu hafta %1$s · %2$d kez açıldı</item>
+    </plurals>
+    <string name="weekly_save">Kaydet</string>
+    <string name="weekly_keep">Böyle kalsın</string>
+    <!-- Settings page -->
+    <string name="settings_back">Geri</string>
+    <string name="settings_section_home">Ana ekran</string>
+    <string name="settings_home_app">Ana ekran uygulaması</string>
+    <string name="settings_home_app_on">Simple Launcher ana ekran uygulaman</string>
+    <string name="settings_home_app_off">Simple Launcher\'ı ana ekran uygulaman yapmak için dokun</string>
+    <string name="settings_favourite_none">Yok</string>
+    <string name="settings_weather">Hava durumu</string>
+    <string name="settings_weather_sub">Yaklaşık konumunu kullanır</string>
+    <string name="settings_screen_time">Ekran süresi</string>
+    <string name="settings_screen_time_sub">Ana ekranında gösterilir</string>
+    <string name="settings_section_mindful">Bilinçli kullanım</string>
+    <string name="settings_paused">Mola verilen uygulamalar</string>
+    <plurals name="settings_paused_count">
+        <item quantity="one">%d uygulama açılmadan önce mola veriyor</item>
+        <item quantity="other">%d uygulama açılmadan önce mola veriyor</item>
+    </plurals>
+    <string name="settings_paused_none">Henüz yok</string>
+    <string name="settings_suggest">Mola için uygulama öner</string>
+    <string name="settings_suggest_sub">Bir uygulamayı çok sık açtığında</string>
+    <string name="settings_weekly">Haftalık değerlendirme</string>
+    <string name="settings_weekly_sub">Her pazar kısa bir geriye bakış</string>
+    <string name="settings_section_search">Arama</string>
+    <string name="settings_web_search">Web araması</string>
+    <string name="settings_section_language">Dil</string>
+    <string name="settings_language">Dil</string>
+    <string name="settings_language_system">Sistem varsayılanı</string>
+    <string name="settings_section_about">Hakkında</string>
+    <string name="settings_intro">Tanıtımı tekrar göster</string>
+    <string name="settings_version">Sürüm %1$s</string>
+    <string name="settings_done">Bitti</string>
+</resources>

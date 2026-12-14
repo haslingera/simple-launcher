@@ -1,0 +1,165 @@
+<resources>
+    <string name="app_name">Simple Launcher</string>
+    <string name="search_placeholder">Pesquisar apps</string>
+    <string name="search_web">Pesquisar “%2$s” no %1$s</string>
+    <string name="the_web">navegador</string>
+    <string name="engine_title">Mecanismo de pesquisa</string>
+    <string name="engine_first_title">Pesquisar na web com</string>
+    <string name="screen_time_card">Tempo de tela</string>
+    <string name="screen_time_allow">Toque para ver o tempo de tela</string>
+    <string name="screen_time_open">No celular hoje</string>
+    <string name="weather_tap">Toque para ver o clima</string>
+    <string name="weather_loading">Carregando o clima</string>
+    <string name="weather_credit">Dados do clima por Open-Meteo</string>
+    <string name="not_used_today">Não usado hoje</string>
+    <string name="app_info">Informações do app</string>
+    <string name="uninstall">Desinstalar</string>
+    <string name="more_results">Mais %1$d</string>
+    <string name="settings_title">Configurações</string>
+    <string name="not_set">Não definido</string>
+    <string name="blocker_label">Bloquear recentes</string>
+    <string name="blocker_description">Leva você de volta à tela inicial sempre que a tela de recentes abrir, para que você não volte aos apps que acabou de deixar. O Simple Launcher só verifica qual janela de app vem para a frente; ele nunca lê o que está na sua tela.</string>
+    <string name="blocker_title">Bloquear recentes</string>
+    <string name="blocker_on">Ativado</string>
+    <string name="blocker_off">Desativado · ative nas configurações de acessibilidade</string>
+    <string name="pause_before_opening">Pausa antes de abrir</string>
+    <string name="pause_title">Abrir %1$s?</string>
+    <string name="pause_usage">%1$s hoje, %2$s</string>
+    <plurals name="pause_opened">
+        <item quantity="one">aberto uma vez</item>
+        <item quantity="many">aberto %d vezes</item>
+        <item quantity="other">aberto %d vezes</item>
+    </plurals>
+    <string name="pause_not_opened">Não foi aberto hoje</string>
+    <plurals name="pause_opened_today">
+        <item quantity="one">Aberto uma vez hoje</item>
+        <item quantity="many">Aberto %d vezes hoje</item>
+        <item quantity="other">Aberto %d vezes hoje</item>
+    </plurals>
+    <string name="pause_dont_open">Não abrir</string>
+    <string name="pause_open_in">Abrir em %1$ds</string>
+    <string name="pause_open">Abrir</string>
+    <string name="pause_breathe_in">Inspire</string>
+    <string name="pause_breathe_out">Expire</string>
+    <string name="favourite_on_home">Favorito na tela inicial</string>
+    <string name="favourite_title">App favorito</string>
+    <string name="favourite_hint">Toque e segure um app na pesquisa para definir</string>
+    <string name="favourite_remove">%1$s · toque para remover</string>
+    <string name="favourite_open">Abrir %1$s</string>
+    <!-- Onboarding -->
+    <string name="ob_welcome_title">Menos celular, mais vida</string>
+    <string name="ob_welcome_body">Seu celular foi feito para você não parar de rolar a tela. Esta tela inicial, não. Nada de um mural de apps pedindo sua atenção: só o que você precisa, quando você for procurar.</string>
+    <string name="ob_welcome_go">Vamos começar</string>
+    <string name="ob_home_title">Faça dela sua tela inicial</string>
+    <string name="ob_home_body">Sempre que você voltar ao início, vai chegar a um lugar tranquilo em vez de uma grade de ícones. É nesse pequeno momento de calma que os bons hábitos começam.</string>
+    <string name="ob_home_go">Usar como tela inicial</string>
+    <string name="ob_later">Talvez mais tarde</string>
+    <string name="ob_time_title">Saiba para onde vai seu tempo</string>
+    <string name="ob_time_body">Vamos mostrar com delicadeza quanto tempo você passou no celular hoje, bem onde você vai ver. Sem julgamentos, só um lembrete gentil. O Android vai pedir sua permissão nas configurações.</string>
+    <string name="ob_time_go">Mostrar meu tempo de tela</string>
+    <string name="ob_time_today">No celular hoje</string>
+    <string name="ob_weather_title">Dê uma olhada e deixe de lado</string>
+    <string name="ob_weather_body">Ver a previsão do tempo não deveria virar vinte minutos rolando a tela. Ela está aqui na sua tela inicial: você olha e segue em frente. Usamos só sua localização aproximada.</string>
+    <string name="ob_weather_go">Mostrar o clima</string>
+    <string name="ob_pause_title">Quais apps prendem você?</string>
+    <string name="ob_pause_body">Escolha os que você abre sem pensar. Antes de eles abrirem, você vai ter uma respiração lenta para se perguntar: eu quero mesmo isso agora?</string>
+    <plurals name="ob_pause_go">
+        <item quantity="one">Adicionar pausa a %d app</item>
+        <item quantity="many">Adicionar pausa a %d apps</item>
+        <item quantity="other">Adicionar pausa a %d apps</item>
+    </plurals>
+    <string name="ob_fav_title">Um app sempre por perto</string>
+    <string name="ob_fav_body">Nem todo app é uma distração. Escolha aquele que realmente melhora seu dia, como música, mapas ou a câmera. Ele ganha um lugar só dele ao lado da barra de pesquisa, a um toque de distância.</string>
+    <string name="ob_fav_go">Manter %1$s por perto</string>
+    <string name="ob_done_title">Boas-vindas a um celular mais tranquilo</string>
+    <string name="ob_done_body">Deslize para cima ou toque na barra de pesquisa quando precisar de um app, e digite “configurações” para mudar qualquer coisa depois. Quando não precisar de nenhum, deixe o celular de lado e aproveite o momento.</string>
+    <string name="ob_done_go">Vamos lá</string>
+    <string name="ob_continue">Continuar</string>
+    <string name="ob_not_now">Agora não</string>
+    <!-- Durations: "2h 14m", "3h", "14m" -->
+    <string name="duration_hm">%1$d h %2$d min</string>
+    <string name="duration_h">%1$d h</string>
+    <string name="duration_m">%1$d min</string>
+    <!-- Weather (WMO codes from Open-Meteo) -->
+    <string name="weather_now">Agora</string>
+    <string name="weather_today">Hoje</string>
+    <string name="weather_sunny">Ensolarado</string>
+    <string name="weather_clear">Céu limpo</string>
+    <string name="weather_mostly_sunny">Predominantemente ensolarado</string>
+    <string name="weather_mostly_clear">Predominantemente limpo</string>
+    <string name="weather_partly_cloudy">Parcialmente nublado</string>
+    <string name="weather_overcast">Nublado</string>
+    <string name="weather_foggy">Neblina</string>
+    <string name="weather_drizzle">Garoa</string>
+    <string name="weather_icy_drizzle">Garoa congelante</string>
+    <string name="weather_light_rain">Chuva fraca</string>
+    <string name="weather_rain">Chuva</string>
+    <string name="weather_heavy_rain">Chuva forte</string>
+    <string name="weather_freezing_rain">Chuva congelante</string>
+    <string name="weather_light_snow">Neve fraca</string>
+    <string name="weather_snow">Neve</string>
+    <string name="weather_heavy_snow">Neve forte</string>
+    <string name="weather_snow_grains">Grãos de neve</string>
+    <string name="weather_rain_showers">Pancadas de chuva</string>
+    <string name="weather_heavy_showers">Pancadas fortes</string>
+    <string name="weather_snow_showers">Pancadas de neve</string>
+    <string name="weather_thunderstorm">Tempestade</string>
+    <string name="weather_hailstorm">Tempestade de granizo</string>
+    <!-- Search: the row that opens the settings. Keywords: comma-separated words that show it (matched from the start). -->
+    <string name="settings_row">Configurações do Simple Launcher</string>
+    <string name="settings_keywords">configurações,configuracoes,ajustes,preferências,preferencias,opções,opcoes,settings,simple launcher</string>
+    <!-- Suggesting apps to pause -->
+    <plurals name="suggest_opened_today">
+        <item quantity="one">Você abriu %1$s uma vez hoje.</item>
+        <item quantity="many">Você abriu %1$s %2$d vezes hoje.</item>
+        <item quantity="other">Você abriu %1$s %2$d vezes hoje.</item>
+    </plurals>
+    <string name="suggest_week">%1$s: %2$s nos últimos 7 dias.</string>
+    <string name="suggest_question">Adicionar uma pausa curta antes de abrir?</string>
+    <string name="suggest_add">Adicionar pausa</string>
+    <string name="suggest_not_now">Agora não</string>
+    <string name="suggest_added">%1$s agora vai fazer uma pausa antes de abrir</string>
+    <string name="suggest_declined">%1$s não será sugerido de novo por duas semanas</string>
+    <!-- Weekly check-in -->
+    <string name="weekly_title">Sua semana</string>
+    <string name="weekly_body">Foi aqui que passou a maior parte do seu tempo nesta semana. Quer adicionar uma pausa a algum deles?</string>
+    <plurals name="weekly_stat">
+        <item quantity="one">%1$s nesta semana · aberto uma vez</item>
+        <item quantity="many">%1$s nesta semana · aberto %2$d vezes</item>
+        <item quantity="other">%1$s nesta semana · aberto %2$d vezes</item>
+    </plurals>
+    <string name="weekly_save">Salvar</string>
+    <string name="weekly_keep">Deixar como está</string>
+    <!-- Settings page -->
+    <string name="settings_back">Voltar</string>
+    <string name="settings_section_home">Tela inicial</string>
+    <string name="settings_home_app">App de tela inicial</string>
+    <string name="settings_home_app_on">O Simple Launcher é seu app de tela inicial</string>
+    <string name="settings_home_app_off">Toque para tornar o Simple Launcher seu app de tela inicial</string>
+    <string name="settings_favourite_none">Nenhum</string>
+    <string name="settings_weather">Clima</string>
+    <string name="settings_weather_sub">Usa sua localização aproximada</string>
+    <string name="settings_screen_time">Tempo de tela</string>
+    <string name="settings_screen_time_sub">Aparece na sua tela inicial</string>
+    <string name="settings_section_mindful">Uso consciente</string>
+    <string name="settings_paused">Apps com pausa</string>
+    <plurals name="settings_paused_count">
+        <item quantity="one">%d app faz uma pausa antes de abrir</item>
+        <item quantity="many">%d apps fazem uma pausa antes de abrir</item>
+        <item quantity="other">%d apps fazem uma pausa antes de abrir</item>
+    </plurals>
+    <string name="settings_paused_none">Nenhum ainda</string>
+    <string name="settings_suggest">Sugerir apps para pausar</string>
+    <string name="settings_suggest_sub">Quando você abre muito um app</string>
+    <string name="settings_weekly">Resumo semanal</string>
+    <string name="settings_weekly_sub">Uma olhada rápida todo domingo</string>
+    <string name="settings_section_search">Pesquisa</string>
+    <string name="settings_web_search">Pesquisa na web</string>
+    <string name="settings_section_language">Idioma</string>
+    <string name="settings_language">Idioma</string>
+    <string name="settings_language_system">Padrão do sistema</string>
+    <string name="settings_section_about">Sobre</string>
+    <string name="settings_intro">Ver a introdução de novo</string>
+    <string name="settings_version">Versão %1$s</string>
+    <string name="settings_done">Concluído</string>
+</resources>
