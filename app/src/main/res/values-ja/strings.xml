@@ -25,16 +25,12 @@
     <string name="blocker_off">オフ · ユーザー補助の設定でオンにできます</string>
     <string name="pause_before_opening">開く前にひと呼吸</string>
     <string name="pause_title">%1$sを開きますか？</string>
-    <string name="pause_usage">今日は%1$s、%2$s</string>
-    <plurals name="pause_opened">
-        <item quantity="other">%d回起動</item>
-    </plurals>
+    <string name="pause_usage">%1$s · %2$s</string>
     <string name="pause_not_opened">今日はまだ開いていません</string>
     <plurals name="pause_opened_today">
         <item quantity="other">今日は%d回開きました</item>
     </plurals>
     <string name="pause_dont_open">開かない</string>
-    <string name="pause_open_in">%1$d秒後に開けます</string>
     <string name="pause_open">開く</string>
     <string name="pause_breathe_in">息を吸って</string>
     <string name="pause_breathe_out">息を吐いて</string>

@@ -24,12 +24,7 @@
     <string name="blocker_off">Disattivato · attivalo nelle impostazioni di Accessibilità</string>
     <string name="pause_before_opening">Pausa prima dell\'apertura</string>
     <string name="pause_title">Aprire %1$s?</string>
-    <string name="pause_usage">%1$s oggi, %2$s</string>
-    <plurals name="pause_opened">
-        <item quantity="one">aperta una volta</item>
-        <item quantity="many">aperta %d volte</item>
-        <item quantity="other">aperta %d volte</item>
-    </plurals>
+    <string name="pause_usage">%1$s · %2$s</string>
     <string name="pause_not_opened">Non ancora aperta oggi</string>
     <plurals name="pause_opened_today">
         <item quantity="one">Aperta una volta oggi</item>
@@ -37,7 +32,6 @@
         <item quantity="other">Aperta %d volte oggi</item>
     </plurals>
     <string name="pause_dont_open">Non aprire</string>
-    <string name="pause_open_in">Apri tra %1$ds</string>
     <string name="pause_open">Apri</string>
     <string name="pause_breathe_in">Inspira</string>
     <string name="pause_breathe_out">Espira</string>

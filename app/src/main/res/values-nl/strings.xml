@@ -24,18 +24,13 @@
     <string name="blocker_off">Uit · zet het aan bij Toegankelijkheid</string>
     <string name="pause_before_opening">Pauze voor het openen</string>
     <string name="pause_title">%1$s openen?</string>
-    <string name="pause_usage">Vandaag %1$s, %2$s</string>
-    <plurals name="pause_opened">
-        <item quantity="one">één keer geopend</item>
-        <item quantity="other">%d keer geopend</item>
-    </plurals>
+    <string name="pause_usage">%1$s · %2$s</string>
     <string name="pause_not_opened">Vandaag nog niet geopend</string>
     <plurals name="pause_opened_today">
         <item quantity="one">Vandaag één keer geopend</item>
         <item quantity="other">Vandaag %d keer geopend</item>
     </plurals>
     <string name="pause_dont_open">Niet openen</string>
-    <string name="pause_open_in">Openen over %1$ds</string>
     <string name="pause_open">Openen</string>
     <string name="pause_breathe_in">Adem in</string>
     <string name="pause_breathe_out">Adem uit</string>

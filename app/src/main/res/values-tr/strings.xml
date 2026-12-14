@@ -24,18 +24,13 @@
     <string name="blocker_off">Kapalı · Erişilebilirlik ayarlarından aç</string>
     <string name="pause_before_opening">Açmadan önce mola</string>
     <string name="pause_title">%1$s açılsın mı?</string>
-    <string name="pause_usage">Bugün %1$s, %2$s</string>
-    <plurals name="pause_opened">
-        <item quantity="one">bir kez açıldı</item>
-        <item quantity="other">%d kez açıldı</item>
-    </plurals>
+    <string name="pause_usage">%1$s · %2$s</string>
     <string name="pause_not_opened">Bugün açılmadı</string>
     <plurals name="pause_opened_today">
         <item quantity="one">Bugün bir kez açıldı</item>
         <item quantity="other">Bugün %d kez açıldı</item>
     </plurals>
     <string name="pause_dont_open">Açma</string>
-    <string name="pause_open_in">%1$ds sonra aç</string>
     <string name="pause_open">Aç</string>
     <string name="pause_breathe_in">Nefes al</string>
     <string name="pause_breathe_out">Nefes ver</string>

@@ -25,16 +25,12 @@
     <string name="blocker_off">사용 안 함 · 접근성 설정에서 켜 주세요</string>
     <string name="pause_before_opening">열기 전에 잠시 멈추기</string>
     <string name="pause_title">%1$s 앱을 열까요?</string>
-    <string name="pause_usage">오늘 %1$s, %2$s</string>
-    <plurals name="pause_opened">
-        <item quantity="other">%d번 열었어요</item>
-    </plurals>
+    <string name="pause_usage">%1$s · %2$s</string>
     <string name="pause_not_opened">오늘 열지 않았어요</string>
     <plurals name="pause_opened_today">
         <item quantity="other">오늘 %d번 열었어요</item>
     </plurals>
     <string name="pause_dont_open">열지 않기</string>
-    <string name="pause_open_in">%1$d초 후 열기</string>
     <string name="pause_open">열기</string>
     <string name="pause_breathe_in">숨을 들이쉬세요</string>
     <string name="pause_breathe_out">숨을 내쉬세요</string>

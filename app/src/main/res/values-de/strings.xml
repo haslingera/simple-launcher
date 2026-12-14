@@ -24,18 +24,13 @@
     <string name="blocker_off">Aus · in den Bedienungshilfen aktivieren</string>
     <string name="pause_before_opening">Pause vor dem Öffnen</string>
     <string name="pause_title">%1$s öffnen?</string>
-    <string name="pause_usage">Heute %1$s, %2$s</string>
-    <plurals name="pause_opened">
-        <item quantity="one">einmal geöffnet</item>
-        <item quantity="other">%d-mal geöffnet</item>
-    </plurals>
+    <string name="pause_usage">%1$s · %2$s</string>
     <string name="pause_not_opened">Heute noch nicht geöffnet</string>
     <plurals name="pause_opened_today">
         <item quantity="one">Heute einmal geöffnet</item>
         <item quantity="other">Heute %d-mal geöffnet</item>
     </plurals>
     <string name="pause_dont_open">Nicht öffnen</string>
-    <string name="pause_open_in">Öffnen in %1$ds</string>
     <string name="pause_open">Öffnen</string>
     <string name="pause_breathe_in">Einatmen</string>
     <string name="pause_breathe_out">Ausatmen</string>

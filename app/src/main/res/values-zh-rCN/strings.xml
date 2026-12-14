@@ -25,16 +25,12 @@
     <string name="blocker_off">已关闭 · 请在无障碍设置中开启</string>
     <string name="pause_before_opening">打开前暂停一下</string>
     <string name="pause_title">要打开%1$s吗？</string>
-    <string name="pause_usage">今天%1$s，%2$s</string>
-    <plurals name="pause_opened">
-        <item quantity="other">打开了 %d 次</item>
-    </plurals>
+    <string name="pause_usage">%1$s · %2$s</string>
     <string name="pause_not_opened">今天还没打开过</string>
     <plurals name="pause_opened_today">
         <item quantity="other">今天打开了 %d 次</item>
     </plurals>
     <string name="pause_dont_open">不打开</string>
-    <string name="pause_open_in">%1$d 秒后打开</string>
     <string name="pause_open">打开</string>
     <string name="pause_breathe_in">吸气</string>
     <string name="pause_breathe_out">呼气</string>

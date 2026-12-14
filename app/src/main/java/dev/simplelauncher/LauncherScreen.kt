@@ -82,12 +82,13 @@ import androidx.compose.material3.SearchBarDefaults
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.ui.graphics.compositeOver
 import kotlin.math.sin
 import kotlin.math.cos
 import kotlin.math.PI
 import androidx.compose.foundation.Canvas
 import androidx.compose.animation.core.LinearOutSlowInEasing
-import kotlin.math.ceil
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.material3.CircularProgressIndicator
@@ -175,6 +176,10 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.animation.core.animate
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.collectLatest
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.unit.offset
+import androidx.compose.ui.unit.constrainWidth
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import android.os.SystemClock
@@ -405,12 +410,20 @@ fun LauncherScreen(
     // when reopening while it was still going down) the keyboard briefly reports a taller height
     // than it shows (its other layout). Used for the layout, that made the screen time sit too
     // high and drop once the keyboard settled, and lifted the bar too high: both jumps.
-    val liveImeTop = WindowInsets.ime.getBottom(density).toFloat()
+    // The keyboard's live height is read only where it is used (effects, layer blocks), never
+    // in composition: read here, it recomposed the whole screen on every frame of the keyboard's
+    // slide, and the keyboard slides on every open and close.
+    val imeInsets = WindowInsets.ime
+    fun liveImeNow(): Float = imeInsets.getBottom(density).toFloat()
+    val imeTargetInsets = WindowInsets.imeAnimationTarget
+    fun imeTargetNow(): Float = imeTargetInsets.getBottom(density).toFloat()
     var restingKeyboard by remember { mutableFloatStateOf(0f) }
-    LaunchedEffect(liveImeTop, imeTargetBottom) {
-        if (liveImeTop > 0f && kotlin.math.abs(liveImeTop - imeTargetBottom) < 2f) {
-            delay(250)
-            restingKeyboard = liveImeTop
+    LaunchedEffect(Unit) {
+        snapshotFlow { liveImeNow() to imeTargetNow() }.collectLatest { (live, target) ->
+            if (live > 0f && kotlin.math.abs(live - target) < 2f) {
+                delay(250)
+                restingKeyboard = live
+            }
         }
     }
     // How far the bar is raised by its own spring (px above home), see ownLift().
@@ -580,8 +593,6 @@ fun LauncherScreen(
     // or a predictive back swipe still in progress) the background fades with it, and if the
     // swipe is cancelled and the keyboard comes back up, so does the background. The search
     // only closes once the keyboard is fully gone.
-    val liveImeNow by rememberUpdatedState(WindowInsets.ime.getBottom(density).toFloat())
-    val imeTargetNow by rememberUpdatedState(imeTargetBottom.toFloat())
     LaunchedEffect(searchOpen) {
         if (!searchOpen) return@LaunchedEffect
         // The keyboard's settled height. Some keyboards overshoot while sliding in and then settle
@@ -592,7 +603,7 @@ fun LauncherScreen(
         var lastLive = -1f
         var lastNanos = 0L
         var speed = 0f
-        snapshotFlow { liveImeNow to imeTargetNow }.collect { (live, target) ->
+        snapshotFlow { liveImeNow() to imeTargetNow() }.collect { (live, target) ->
             val now = System.nanoTime()
             if (lastLive >= 0f && now > lastNanos && live < lastLive) speed = (live - lastLive) / ((now - lastNanos) / 1e9f)
             lastLive = live
@@ -631,7 +642,7 @@ fun LauncherScreen(
             return@LaunchedEffect
         }
         val full = maxOf(navBarHeight, resting) - navBarHeight
-        fun raise() = maxOf(navBarHeight, minOf(liveImeNow, resting)) - navBarHeight
+        fun raise() = maxOf(navBarHeight, minOf(liveImeNow(), resting)) - navBarHeight
         // Ride the keyboard down, measuring its speed. Near the bottom, the spring takes over
         // at that speed, so the motion carries straight on into the dip, without a stop.
         // Closed again before the keyboard had caught up with the bar (quick open and close):
@@ -679,12 +690,12 @@ fun LauncherScreen(
     // Back on the home screen: once no keyboard is reported any more, keyboard changes are ours
     // again. And after closing, the bar stops riding on the keyboard once it is gone.
     LaunchedEffect(returnSignal) {
-        snapshotFlow { liveImeNow }.first { it <= 0f }
+        snapshotFlow { liveImeNow() }.first { it <= 0f }
         away = false
     }
     LaunchedEffect(closingWithKeyboard) {
         if (!closingWithKeyboard) return@LaunchedEffect
-        snapshotFlow { liveImeNow }.first { it <= 0f }
+        snapshotFlow { liveImeNow() }.first { it <= 0f }
         closingWithKeyboard = false
     }
 
@@ -717,17 +728,20 @@ fun LauncherScreen(
             .fillMaxSize()
             .onSizeChanged { rootHeight = it.height.toFloat() }
             // Searching: a solid surface colour from the palette fades in over the wallpaper.
-            .background(colors.surface.copy(alpha = progress.value.coerceIn(0f, 1f)))
+            // Drawn (not composed) from the progress, so the fade doesn't recompose every frame.
+            .drawBehind { drawRect(colors.surface, alpha = progress.value.coerceIn(0f, 1f)) }
             // Long-press the home screen for the settings (the web search engine).
-            .pointerInput(searchOpen) {
-                if (searchOpen) return@pointerInput
+            // Neither while the pause is up: it covers the screen, and its buttons need the
+            // touches (see PauseScreen).
+            .pointerInput(searchOpen, pausing != null) {
+                if (searchOpen || pausing != null) return@pointerInput
                 detectTapGestures(onLongPress = {
                     view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
                     onOpenSettings()
                 })
             }
-            .pointerInput(searchOpen) {
-                if (searchOpen) return@pointerInput
+            .pointerInput(searchOpen, pausing != null) {
+                if (searchOpen || pausing != null) return@pointerInput
                 val armAt = ArmDistance.toPx()
                 val armDownAt = ShadeArmDistance.toPx()
                 val velocity = VelocityTracker()
@@ -846,13 +860,13 @@ fun LauncherScreen(
 
         // Always there: the search bar sits at the bottom of the home screen and rides up with
         // the keyboard. Tapping it, or swiping up, opens the search.
-        val liveIme = WindowInsets.ime.getBottom(density).toFloat()
-        val imeShowing = liveIme > 0f
+        // Only its flips recompose, not every frame of the keyboard's slide.
+        val imeShowing by remember { derivedStateOf { liveImeNow() > 0f } }
         // How far the bar is raised above home (px; below 0 = overshooting below home).
         // It follows its own spring, never below the keyboard's top while the keyboard is up,
         // and the keyboard alone while a back swipe takes the keyboard down.
         fun liftNow(): Float {
-            val ownIme = if (searchOpen || closingWithKeyboard) liveIme else 0f
+            val ownIme = if (searchOpen || closingWithKeyboard) liveImeNow() else 0f
             val kb = if (restingKeyboard > 0f) minOf(ownIme, restingKeyboard) else ownIme
             val kbRaise = maxOf(navBarHeight, kb) - navBarHeight
             val s = barSpring.value
@@ -867,7 +881,6 @@ fun LauncherScreen(
             }
         }
         fun ownLift(): Float = liftNow().also { shownLift[0] = it }
-        val p = progress.value.coerceIn(0f, 1f)
         // 4 rows (and the stack) when today's screen time shows above them; without it, the
         // results may use all the space up to the status bar.
         val statusBarHeight = WindowInsets.statusBarsIgnoringVisibility.getTop(density).toFloat()
@@ -879,9 +892,11 @@ fun LauncherScreen(
             listHeight = listHeight,
             imeShowing = imeShowing,
             listAlpha = { progress.value.coerceIn(0f, 1f) },
-            barInset = homeInset + (OpenInset - homeInset) * p,
+            barInset = { homeInset + (OpenInset - homeInset) * progress.value.coerceIn(0f, 1f) },
             // The favourite's bubble sits beside the bar at home; opening, the bar widens over it.
-            barEndExtra = if (favourite != null) (BubbleSize + CardGap) * (1f - p) else 0.dp,
+            barEndExtra = {
+                if (favourite != null) (BubbleSize + CardGap) * (1f - progress.value.coerceIn(0f, 1f)) else 0.dp
+            },
             onFieldFocused = { focused ->
                 fieldFocused = focused
                 if (focused && !searchOpen) { tapTick(); open(CLOSE_MS) }
@@ -894,7 +909,7 @@ fun LauncherScreen(
                 // Only while the keyboard is not at rest: at rest it slides down on back and the
                 // search follows it (see above). Coming up or still on its way down, it would
                 // take back for itself (cancelling its slide-in), so the search closes now.
-                val atRest = imeTargetNow > 0f && kotlin.math.abs(liveImeNow - imeTargetNow) < 2f
+                val atRest = imeTargetNow() > 0f && kotlin.math.abs(liveImeNow() - imeTargetNow()) < 2f
                 if (searchOpen && !atRest) {
                     close()
                     true
@@ -1035,7 +1050,6 @@ fun LauncherScreen(
         PauseScreen(
             veil = { pauseVeil.value },
             app = request.app,
-            icon = vm.cachedIcon(request.app),
             // Null without usage access: then the screen just doesn't say.
             usage = appTimes?.let { times ->
                 val opens = appOpens?.get(pkg) ?: 0
@@ -1046,10 +1060,11 @@ fun LauncherScreen(
                     // "0m today" says nothing: under a minute, only how often.
                     pluralStringResource(R.plurals.pause_opened_today, opens, opens)
                 } else {
+                    // "Opened 14 times today · 12m"
                     stringResource(
                         R.string.pause_usage,
+                        pluralStringResource(R.plurals.pause_opened_today, opens, opens),
                         formatDuration(ms),
-                        pluralStringResource(R.plurals.pause_opened, opens, opens),
                     )
                 }
             },
@@ -1267,9 +1282,10 @@ private fun SearchContent(
     listHeight: Dp,
     imeShowing: Boolean,
     listAlpha: () -> Float,
-    barInset: Dp,
-    /** Extra room at the bar's end, for the favourite's bubble on the home screen. */
-    barEndExtra: Dp = 0.dp,
+    /** Read during layout only: it changes every frame while opening and closing. */
+    barInset: () -> Dp,
+    /** Extra room at the bar's end, for the favourite's bubble on the home screen (read during layout). */
+    barEndExtra: () -> Dp = { 0.dp },
     onFieldFocused: (Boolean) -> Unit,
     /** Bumped by every request to open (or reopen) the search: the field takes focus and the keyboard comes up. */
     openSignal: Int,
@@ -1289,7 +1305,7 @@ private fun SearchContent(
     appMenu: AppMenu,
     engine: SearchEngine?,
     onSearchWeb: () -> Unit,
-    /** Whether the query asks for the settings: a row for them shows first. */
+    /** Whether the query asks for the settings: a row for them shows after the apps. */
     settingsRow: Boolean,
     onOpenSettings: () -> Unit,
     /** The text of a suggestion to pause the top match, or null. */
@@ -1463,8 +1479,8 @@ private fun SearchContent(
                     onGo = {
                         val top = results.firstOrNull()
                         when {
-                            settingsRow -> onOpenSettings()
                             top != null -> onLaunch(top)
+                            settingsRow -> onOpenSettings()
                             query.isNotBlank() -> onSearchWeb()
                         }
                     },
@@ -1474,7 +1490,17 @@ private fun SearchContent(
                     onBackBeforeKeyboard = onBackBeforeKeyboard,
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
-                        .padding(start = barInset, end = barInset + barEndExtra, bottom = BarGap),
+                        // The side insets are applied in layout, so their animation re-measures the
+                        // bar without recomposing it.
+                        .layout { measurable, constraints ->
+                            val start = barInset().roundToPx()
+                            val end = start + barEndExtra().roundToPx()
+                            val placeable = measurable.measure(constraints.offset(horizontal = -(start + end)))
+                            layout(constraints.constrainWidth(placeable.width + start + end), placeable.height) {
+                                placeable.place(start, 0)
+                            }
+                        }
+                        .padding(bottom = BarGap),
                 )
             }
             // The larger of navigation bar and keyboard, never both (stacking them overshot).
@@ -1517,9 +1543,8 @@ private fun StackedResults(
     LaunchedEffect(query, open) { menuFor = null }
     val colors = MaterialTheme.colorScheme
     val showWeb = query.isNotBlank()
-    // Rows: the settings row (when asked for) first, then the apps, then the web search.
-    val first = if (settingsRow) 1 else 0
-    val count = first + results.size + if (showWeb) 1 else 0
+    // Rows: the apps first, then the settings row (when asked for), then the web search.
+    val count = results.size + (if (settingsRow) 1 else 0) + if (showWeb) 1 else 0
 
     val rowPx = with(density) { RowHeight.toPx() }
     val stackPx = with(density) { StackHeight.toPx() }
@@ -1604,9 +1629,9 @@ private fun StackedResults(
         ),
     ) {
         for (i in 0 until count) {
-            val isSettings = settingsRow && i == 0
-            val isWeb = !isSettings && i - first == results.size
-            val app = if (isWeb || isSettings) null else results[i - first]
+            val app = results.getOrNull(i)
+            val isSettings = app == null && settingsRow && i == results.size
+            val isWeb = app == null && !isSettings
             key(app?.key ?: if (isSettings) "settings" else "web") {
                 StackRow(
                     label = when {
@@ -1927,10 +1952,16 @@ class AppMenu(
 /** An app waiting on the pause screen, and what opens it once the user still wants it. */
 private class PauseRequest(val app: AppEntry, val go: () -> Unit)
 
-/** How long the pause lasts (one sec's study used 10 seconds). */
-private const val PAUSE_MS = 10_000
+/** A moment to read the question before the breath starts. */
+private const val LEAD_MS = 1_200
+/** One slow breath, half in and half out. */
+private const val BREATH_MS = 12_000
+/** How long the pause lasts: a little longer than one sec's 10 seconds, so the breath isn't rushed. */
+private const val PAUSE_MS = LEAD_MS + BREATH_MS
+/** The Open button fades from greyed out to its full colour over the pause's last stretch. */
+private const val OPEN_FADE_MS = 500f
 private val ButtonHeight = 56.dp
-private val FlowerSize = 168.dp
+private val FlowerSize = 216.dp
 /** The flower and its words fade in and out over this long. */
 private const val BREATH_FADE_MS = 600f
 /** The petals' smallest size, as a share of their full size: they fade rather than shrink away. */
@@ -1943,15 +1974,14 @@ private const val PAUSE_FADE_IN_MS = 150
 private const val BUTTONS_FADE_SPAN = 0.4f
 
 /**
- * The pause before opening an app the user marked: a countdown, today's use of the app, and
- * a way out. "Don't open" is the main action throughout; opening waits for the countdown.
+ * The pause before opening an app the user marked: one slow breath, today's use of the app,
+ * and a way out. "Don't open" is the main action throughout; opening waits for the countdown.
  * Back (or a tap outside, there is none) counts as not opening.
  */
 @Composable
 private fun PauseScreen(
     veil: () -> Float,
     app: AppEntry,
-    icon: ImageBitmap?,
     usage: String?,
     onDontOpen: () -> Unit,
     onOpen: () -> Unit,
@@ -1959,7 +1989,7 @@ private fun PauseScreen(
     val progress = remember { Animatable(0f) }
     LaunchedEffect(Unit) { progress.animateTo(1f, tween(PAUSE_MS, easing = LinearEasing)) }
     val done = progress.value >= 1f
-    val secondsLeft = ceil((1f - progress.value) * PAUSE_MS / 1000f).toInt()
+    val elapsedMs = progress.value * PAUSE_MS
     val colors = MaterialTheme.colorScheme
     val type = MaterialTheme.typography
     // A layer in the launcher's own window (not a dialog, whose window would pop in on top):
@@ -1972,20 +2002,18 @@ private fun PauseScreen(
                 .fillMaxSize()
                 .graphicsLayer { alpha = veil() }
                 .pointerInput(Unit) {
+                    // Being on top is what keeps touches from the launcher under it; the home
+                    // screen's own gestures are off while it's up. Only the touch down is taken
+                    // here: taking every move too made the buttons drop taps with the slightest
+                    // wobble (a button's tap is cancelled when a move is taken).
                     awaitEachGesture {
-                        // After the buttons (children see a touch first): everything else stops here.
                         awaitFirstDown(requireUnconsumed = false).consume()
-                        while (true) {
-                            val event = awaitPointerEvent()
-                            event.changes.forEach { it.consume() }
-                            if (event.changes.none { it.pressed }) break
-                        }
                     }
                 },
         ) {
-            // The countdown sits centred in the room the keyboard leaves and follows it down as
-            // it slides away (the search closes under this screen once it's up); then, with
-            // the keyboard gone, the buttons fade in below it.
+            // Laid out for the screen without the keyboard, so nothing moves while it slides away
+            // (the search closes under this screen once it's up): the heading fades in, and the
+            // buttons fade in as the keyboard's last stretch uncovers them.
             val density = LocalDensity.current
             val ime = WindowInsets.ime.getBottom(density)
             val buttonsBlock = with(density) { (ButtonHeight * 2 + 8.dp + edge).roundToPx() }
@@ -1993,64 +2021,81 @@ private fun PauseScreen(
             val startIme = remember { ime }
             val buttonsAlpha = if (startIme <= 0) 1f else ((BUTTONS_FADE_SPAN - ime.toFloat() / startIme) / BUTTONS_FADE_SPAN).coerceIn(0f, 1f)
             Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.statusBarsIgnoringVisibility)) {
+                // The space between the top of the screen and the buttons in thirds: the question
+                // centred in the top one, the flower in the middle, the breathing words in the
+                // bottom one.
                 Column(
                     horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.Center,
                     modifier = Modifier
                         .fillMaxSize()
-                        .padding(top = BarGap, start = edge, end = edge)
-                        .padding(bottom = with(density) { maxOf(ime, buttonsBlock).toDp() }),
+                        .padding(start = edge, end = edge)
+                        .padding(bottom = with(density) { buttonsBlock.toDp() }),
                 ) {
-                    Box(Modifier.size(64.dp)) {
-                        icon?.let { Image(it, contentDescription = null, modifier = Modifier.size(64.dp)) }
+                    // The app's name, at full strength throughout; how much it's been used today
+                    // only appears once the breath is over, with the Open button. Its room is kept,
+                    // so the name doesn't move when it comes.
+                    val usageAlpha = ((elapsedMs - (PAUSE_MS - OPEN_FADE_MS)) / OPEN_FADE_MS).coerceIn(0f, 1f)
+                    Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Text(
+                                stringResource(R.string.pause_title, app.label),
+                                style = type.titleLarge.copy(fontWeight = FontWeight.SemiBold),
+                                color = colors.onSurface,
+                                textAlign = TextAlign.Center,
+                            )
+                            if (usage != null) {
+                                Spacer(Modifier.height(4.dp))
+                                Text(
+                                    usage,
+                                    style = type.bodySmall,
+                                    color = colors.onSurfaceVariant,
+                                    textAlign = TextAlign.Center,
+                                    modifier = Modifier.graphicsLayer { alpha = usageAlpha },
+                                )
+                            }
+                        }
                     }
-                    Spacer(Modifier.height(16.dp))
-                    Text(
-                        stringResource(R.string.pause_title, app.label),
-                        style = type.headlineSmall,
-                        color = colors.onSurface,
-                        textAlign = TextAlign.Center,
-                    )
-                    if (usage != null) {
-                        Spacer(Modifier.height(4.dp))
-                        Text(usage, style = type.bodyLarge, color = colors.onSurfaceVariant, textAlign = TextAlign.Center)
-                    }
-                    Spacer(Modifier.height(40.dp))
-                    // One slow breath over the pause, 5 s in and 5 s out, as one fluid motion: six
-                    // soft petals in the theme's main colour (grey on a monochrome theme) grow and
-                    // open into a flower, then close again, turning one way throughout. The
-                    // flower fades in with "Breathe in" and out with "Breathe out", already
-                    // moving; it never shrinks to a dot. The seconds are on the Open button.
-                    val elapsedMs = progress.value * PAUSE_MS
-                    val breath = (1f - cos(2f * PI.toFloat() * progress.value)) / 2f
+                    // After a moment to take it in, one slow breath, 6 s in and 6 s out, as one fluid
+                    // motion: six soft petals in the theme's main colour (grey on a monochrome theme)
+                    // grow and open into a flower, then close again, turning one way throughout.
+                    // The flower fades in with "Breathe in" and out with "Breathe out", already
+                    // moving; it never shrinks to a dot. The flower is the timer: no seconds.
+                    val b = ((elapsedMs - LEAD_MS) / BREATH_MS).coerceIn(0f, 1f)
+                    val breath = (1f - cos(2f * PI.toFloat() * b)) / 2f
                     val grow = PETAL_MIN_SCALE + (1f - PETAL_MIN_SCALE) * (1f - (1f - breath).pow(3))
                     val open = breath.pow(1.5f)
-                    val spin = progress.value * 2f * PI.toFloat() / 3f
+                    val spin = b * 2f * PI.toFloat() / 3f
                     fun fade(from: Float, to: Float) =
                         minOf((elapsedMs - from) / BREATH_FADE_MS, (to - elapsedMs) / BREATH_FADE_MS).coerceIn(0f, 1f)
-                    val half = PAUSE_MS / 2f
-                    val flowerAlpha = fade(0f, PAUSE_MS.toFloat())
+                    val half = LEAD_MS + BREATH_MS / 2f
+                    val flowerAlpha = fade(LEAD_MS.toFloat(), PAUSE_MS.toFloat())
                     val petal = colors.primary.copy(alpha = 0.2f * flowerAlpha)
+                    Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
                     Canvas(Modifier.size(FlowerSize)) {
                         // Petals overlap past the centre even fully open: no hole in the middle.
-                        val distance = (40f * open).dp.toPx()
-                        val radius = ((24f + 20f * open) * grow).dp.toPx()
+                        // Drawn for 168dp at full bloom, scaled to the flower's size.
+                        val k = size.minDimension / 168.dp.toPx()
+                        val distance = (40f * open).dp.toPx() * k
+                        val radius = ((24f + 20f * open) * grow).dp.toPx() * k
                         repeat(6) { i ->
                             val angle = i * PI.toFloat() / 3f + spin
                             drawCircle(petal, radius, center + Offset(distance * cos(angle), distance * sin(angle)))
                         }
                     }
-                    Spacer(Modifier.height(16.dp))
-                    Box(Modifier.height(32.dp), contentAlignment = Alignment.Center) {
+                    // The breath leads: the largest text on the screen.
+                    }
+                    Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
                         Text(
                             stringResource(R.string.pause_breathe_in),
-                            style = type.titleMedium,
+                            // Medium weight, as in the mocks.
+                            style = type.titleLarge.copy(fontWeight = FontWeight.Medium),
                             color = colors.onSurface,
-                            modifier = Modifier.graphicsLayer { alpha = fade(0f, half) },
+                            modifier = Modifier.graphicsLayer { alpha = fade(LEAD_MS.toFloat(), half) },
                         )
                         Text(
                             stringResource(R.string.pause_breathe_out),
-                            style = type.titleMedium,
+                            // Medium weight, as in the mocks.
+                            style = type.titleLarge.copy(fontWeight = FontWeight.Medium),
                             color = colors.onSurface,
                             modifier = Modifier.graphicsLayer { alpha = fade(half, PAUSE_MS.toFloat()) },
                         )
@@ -2068,9 +2113,25 @@ private fun PauseScreen(
                         Text(stringResource(R.string.pause_dont_open), style = type.titleMedium)
                     }
                     Spacer(Modifier.height(8.dp))
-                    FilledTonalButton(onClick = onOpen, enabled = done, modifier = Modifier.fillMaxWidth().height(ButtonHeight)) {
+                    // Always "Open"; it fades from greyed out to its full colour as the flower
+                    // goes, rather than switching in one frame.
+                    val tonal = ButtonDefaults.filledTonalButtonColors()
+                    val ready = ((elapsedMs - (PAUSE_MS - OPEN_FADE_MS)) / OPEN_FADE_MS).coerceIn(0f, 1f).let { it * it * (3f - 2f * it) }
+                    val container = lerp(tonal.disabledContainerColor.compositeOver(colors.surface), tonal.containerColor, ready)
+                    val content = lerp(tonal.disabledContentColor.compositeOver(colors.surface), tonal.contentColor, ready)
+                    FilledTonalButton(
+                        onClick = onOpen,
+                        enabled = done,
+                        colors = ButtonDefaults.filledTonalButtonColors(
+                            containerColor = container,
+                            contentColor = content,
+                            disabledContainerColor = container,
+                            disabledContentColor = content,
+                        ),
+                        modifier = Modifier.fillMaxWidth().height(ButtonHeight),
+                    ) {
                         Text(
-                            if (done) stringResource(R.string.pause_open) else stringResource(R.string.pause_open_in, secondsLeft),
+                            stringResource(R.string.pause_open),
                             style = type.titleMedium,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
