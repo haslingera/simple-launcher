@@ -1,6 +1,8 @@
 package dev.simplelauncher
 
 import android.content.Intent
+import androidx.compose.animation.core.FastOutLinearInEasing
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.EnterTransition
 import androidx.activity.BackEventCompat
@@ -224,7 +226,7 @@ fun SettingsPage(
                         Modifier.padding(end = 12.dp).size(40.dp).clip(CircleShape),
                     )
                 },
-                windowInsets = WindowInsets.statusBarsIgnoringVisibility,
+                windowInsets = SafeTop,
                 colors = TopAppBarDefaults.topAppBarColors(
                     containerColor = colors.surfaceContainer,
                     scrolledContainerColor = colors.surfaceContainer,
@@ -281,13 +283,15 @@ fun SettingsPage(
         AnimatedContent(
             targetState = sub,
             transitionSpec = {
+                // Opaque pages slide in and out whole: fading them let the page underneath show
+                // through mid-way.
                 if (targetState != null) {
-                    (slideInHorizontally { w -> w / 4 } + fadeIn()) togetherWith ExitTransition.None
+                    slideInHorizontally(tween(350, easing = FastOutSlowInEasing)) { w -> w } togetherWith ExitTransition.None
                 } else if (subBackCommitted) {
-                    // The subpage already shrank and faded with the back swipe.
+                    // The subpage already slid away with the back swipe.
                     EnterTransition.None togetherWith ExitTransition.None
                 } else {
-                    EnterTransition.None togetherWith (slideOutHorizontally { w -> w / 4 } + fadeOut())
+                    EnterTransition.None togetherWith slideOutHorizontally(tween(250, easing = FastOutLinearInEasing)) { w -> w }
                 }
             },
             label = "settings subpage",
@@ -452,7 +456,7 @@ private fun AppPickerPage(
                     Icon(painterResource(R.drawable.ic_arrow_back), stringResource(R.string.settings_back))
                 }
             },
-            windowInsets = WindowInsets.statusBarsIgnoringVisibility,
+            windowInsets = SafeTop,
             colors = TopAppBarDefaults.topAppBarColors(
                 containerColor = colors.surfaceContainer,
                 scrolledContainerColor = colors.surfaceContainer,
@@ -521,50 +525,3 @@ private fun languageName(tag: String): String =
     if (tag.isEmpty()) stringResource(R.string.settings_language_system)
     else Language.options.firstOrNull { it.first == tag }?.second ?: tag
 
-/** How far a predictive back swipe has gone ([progress], 0..1), from which edge, and the fade once let go. */
-private class BackProgress {
-    val progress = Animatable(0f)
-    val exit = Animatable(0f)
-    var fromLeft by mutableStateOf(true)
-    suspend fun reset() {
-        progress.snapTo(0f)
-        exit.snapTo(0f)
-    }
-}
-
-/**
- * Android's predictive back: while swiping, the page follows the gesture; let go and it fades
- * away before [onBack] runs, cancel and it springs back. A plain back press just fades it.
- */
-@Composable
-private fun predictiveBack(enabled: Boolean, onBack: () -> Unit): BackProgress {
-    val state = remember { BackProgress() }
-    val scope = rememberCoroutineScope()
-    val currentOnBack by rememberUpdatedState(onBack)
-    PredictiveBackHandler(enabled) { events ->
-        try {
-            events.collect { e ->
-                state.fromLeft = e.swipeEdge == BackEventCompat.EDGE_LEFT
-                state.progress.snapTo(e.progress)
-            }
-            state.exit.animateTo(1f, tween(150))
-            currentOnBack()
-        } catch (c: CancellationException) {
-            scope.launch { state.progress.animateTo(0f, spring(stiffness = Spring.StiffnessMediumLow)) }
-            throw c
-        }
-    }
-    return state
-}
-
-/** Material's predictive back motion: shrink to 90%, shift 8dp with the swipe, round the corners. */
-private fun Modifier.predictiveBackTransform(state: BackProgress): Modifier = graphicsLayer {
-    val p = state.progress.value
-    val scale = 1f - 0.1f * p
-    scaleX = scale
-    scaleY = scale
-    translationX = (if (state.fromLeft) 1f else -1f) * 8.dp.toPx() * p
-    alpha = 1f - state.exit.value
-    shape = RoundedCornerShape(32.dp * p)
-    clip = p > 0f
-}

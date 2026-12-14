@@ -834,7 +834,7 @@ fun LauncherScreen(
             Box(
                 Modifier
                     .fillMaxSize()
-                    .windowInsetsPadding(WindowInsets.statusBarsIgnoringVisibility)
+                    .windowInsetsPadding(SafeTop)
                     .padding(bottom = with(density) { openBottom.toDp() } + ListHeight + BarBlock)
                     .graphicsLayer {
                         val p = progress.value.coerceIn(0f, 1f)
@@ -930,6 +930,7 @@ fun LauncherScreen(
             query = query,
             results = results,
             appTimes = appTimes,
+            appOpens = appOpens,
             cachedIcon = vm::cachedIcon,
             loadIcon = vm::icon,
             // Keys tapped on a keyboard that is still sliding away belong to no search.
@@ -1298,6 +1299,7 @@ private fun SearchContent(
     results: List<AppEntry>,
     /** Today's time in each app (ms, by package; null without usage access); the top match shows its own at the row's end. */
     appTimes: Map<String, Long>?,
+    appOpens: Map<String, Int>?,
     cachedIcon: (AppEntry) -> ImageBitmap?,
     loadIcon: suspend (AppEntry, Int) -> ImageBitmap?,
     onQueryChange: (String) -> Unit,
@@ -1419,6 +1421,7 @@ private fun SearchContent(
                     query = query,
                     results = results,
                     appTimes = appTimes,
+                    appOpens = appOpens,
                     engine = engine,
                     settingsRow = settingsRow,
                     onOpenSettings = onOpenSettings,
@@ -1524,6 +1527,7 @@ private fun StackedResults(
     query: String,
     results: List<AppEntry>,
     appTimes: Map<String, Long>?,
+    appOpens: Map<String, Int>?,
     engine: SearchEngine?,
     settingsRow: Boolean,
     onOpenSettings: () -> Unit,
@@ -1644,10 +1648,13 @@ private fun StackedResults(
                         )
                     },
                     // Only on the highlighted top match (the one Enter opens), and only with usage
-                    // access. Under a minute counts as not used ("0m" would read oddly).
+                    // access. Under a minute shows how often it was opened ("0m" would read oddly).
                     time = if (app == null || i != 0 || appTimes == null) null else {
-                        appTimes[app.component.packageName]?.takeIf { it >= 60_000 }?.let { formatDuration(it) }
-                            ?: stringResource(R.string.not_used_today)
+                        val pkg = app.component.packageName
+                        val opens = appOpens?.get(pkg) ?: 0
+                        appTimes[pkg]?.takeIf { it >= 60_000 }?.let { formatDuration(it) }
+                            ?: if (opens > 0) pluralStringResource(R.plurals.pause_opened_today, opens, opens)
+                            else stringResource(R.string.not_used_today)
                     },
                     // The top match is highlighted (Enter opens it); the web row only when no app matches.
                     isDefault = i == 0,
@@ -2020,7 +2027,7 @@ private fun PauseScreen(
             // The buttons fade in over the keyboard's last stretch, so they arrive with it.
             val startIme = remember { ime }
             val buttonsAlpha = if (startIme <= 0) 1f else ((BUTTONS_FADE_SPAN - ime.toFloat() / startIme) / BUTTONS_FADE_SPAN).coerceIn(0f, 1f)
-            Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.statusBarsIgnoringVisibility)) {
+            Box(Modifier.fillMaxSize().windowInsetsPadding(SafeTop)) {
                 // The space between the top of the screen and the buttons in thirds: the question
                 // centred in the top one, the flower in the middle, the breathing words in the
                 // bottom one.

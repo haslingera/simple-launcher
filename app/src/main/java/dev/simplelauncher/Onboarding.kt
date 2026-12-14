@@ -1,6 +1,8 @@
 package dev.simplelauncher
 
-import androidx.activity.compose.BackHandler
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.material3.Card
@@ -42,7 +44,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.systemBarsPadding
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -133,7 +135,18 @@ fun Onboarding(
     val paused by vm.pausedApps.collectAsState()
     var favKey by remember { mutableStateOf(vm.favouriteKey()) }
 
-    BackHandler(enabled = stepIndex > 0) { stepIndex-- }
+    // Predictive back: the step shrinks with the swipe and the previous one shows behind it.
+    var backFrom by remember { mutableStateOf<Step?>(null) }
+    val back = predictiveBack(enabled = stepIndex > 0) {
+        backFrom = Step.entries[stepIndex]
+        stepIndex--
+    }
+    LaunchedEffect(stepIndex) {
+        if (backFrom != null) {
+            back.reset()
+            backFrom = null
+        }
+    }
 
     // Distracting apps first (installed ones from the list, then the most-used), favourites
     // from the remaining most-used apps or familiar "good" ones.
@@ -169,18 +182,11 @@ fun Onboarding(
     }
 
     Surface(color = c.bg, contentColor = c.fg, modifier = Modifier.fillMaxSize()) {
-        Column(Modifier.fillMaxSize().systemBarsPadding().padding(top = 24.dp, bottom = 24.dp)) {
+        Column(Modifier.fillMaxSize().windowInsetsPadding(SafeAll).padding(top = 24.dp, bottom = 24.dp)) {
             StepProgress(stepIndex, Step.entries.size, c)
-            AnimatedContent(
-                targetState = step,
-                transitionSpec = {
-                    (fadeIn(tween(320, 80)) + slideInVertically(tween(420, easing = FastOutSlowInEasing)) { it / 24 }) togetherWith
-                        fadeOut(tween(160))
-                },
-                modifier = Modifier.weight(1f),
-                label = "onboarding",
-            ) { s ->
-                Column(Modifier.fillMaxSize().padding(horizontal = 32.dp)) {
+            @Composable
+            fun Page(s: Step, modifier: Modifier = Modifier) {
+                Column(modifier.fillMaxSize().background(c.bg).padding(horizontal = 32.dp)) {
                     // The picture sits centred between the dots and the title.
                     Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
                         when (s) {
@@ -215,6 +221,32 @@ fun Onboarding(
                     Text(stringResource(s.body()), style = MaterialTheme.typography.bodyLarge, color = c.muted)
                     // Fixed room for the text, so titles don't jump between steps.
                     Spacer(Modifier.height(32.dp))
+                }
+            }
+            Box(Modifier.weight(1f)) {
+                // The step you'd go back to, underneath while swiping (dimmed less as you go).
+                if (stepIndex > 0 && backFrom == null && back.progress.value > 0f) {
+                    Page(Step.entries[stepIndex - 1])
+                    Box(
+                        Modifier.fillMaxSize()
+                            .background(Color.Black.copy(alpha = 0.08f * (1f - back.progress.value))),
+                    )
+                }
+                AnimatedContent(
+                    targetState = step,
+                    transitionSpec = {
+                        if (backFrom != null) {
+                            // The swiped step already shrank away over this one.
+                            EnterTransition.None togetherWith ExitTransition.None
+                        } else {
+                            (fadeIn(tween(320, 80)) + slideInVertically(tween(420, easing = FastOutSlowInEasing)) { it / 24 }) togetherWith
+                                fadeOut(tween(160))
+                        }
+                    },
+                    label = "onboarding",
+                ) { s ->
+                    val swiped = if (backFrom != null) s == backFrom else s == step
+                    Page(s, if (swiped) Modifier.predictiveBackTransform(back) else Modifier)
                 }
             }
 
