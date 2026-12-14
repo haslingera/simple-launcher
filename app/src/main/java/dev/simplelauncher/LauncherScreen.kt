@@ -2474,7 +2474,7 @@ private fun SearchField(
                     }
                     if (text.text.isNotEmpty()) {
                         IconButton(onClick = { text.clearText() }) {
-                            Icon(painterResource(R.drawable.ic_close), contentDescription = "Clear", tint = scheme.onSurfaceVariant)
+                            Icon(painterResource(R.drawable.ic_close), contentDescription = stringResource(R.string.clear_search), tint = scheme.onSurfaceVariant)
                         }
                         Spacer(Modifier.width(4.dp))
                     } else {

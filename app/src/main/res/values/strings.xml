@@ -151,4 +151,9 @@
     <string name="settings_intro">Show the introduction again</string>
     <string name="settings_version">Version %1$s</string>
     <string name="settings_done">Done</string>
+    <string name="settings_search">Search settings</string>
+    <string name="settings_search_apps">Search apps</string>
+    <string name="settings_no_results">No matching settings</string>
+    <string name="settings_no_apps">No matching apps</string>
+    <string name="clear_search">Clear search</string>
 </resources>

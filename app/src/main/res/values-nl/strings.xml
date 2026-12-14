@@ -151,4 +151,9 @@
     <string name="settings_intro">Introductie opnieuw bekijken</string>
     <string name="settings_version">Versie %1$s</string>
     <string name="settings_done">Klaar</string>
+    <string name="settings_search">Instellingen doorzoeken</string>
+    <string name="settings_search_apps">Apps zoeken</string>
+    <string name="settings_no_results">Geen overeenkomende instellingen</string>
+    <string name="settings_no_apps">Geen overeenkomende apps</string>
+    <string name="clear_search">Zoekopdracht wissen</string>
 </resources>

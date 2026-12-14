@@ -151,4 +151,9 @@
     <string name="settings_intro">Einführung noch einmal ansehen</string>
     <string name="settings_version">Version %1$s</string>
     <string name="settings_done">Fertig</string>
+    <string name="settings_search">Einstellungen durchsuchen</string>
+    <string name="settings_search_apps">Apps durchsuchen</string>
+    <string name="settings_no_results">Keine passenden Einstellungen</string>
+    <string name="settings_no_apps">Keine passenden Apps</string>
+    <string name="clear_search">Suche löschen</string>
 </resources>

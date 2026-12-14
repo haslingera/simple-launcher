@@ -156,4 +156,9 @@
     <string name="settings_intro">Ver a introdução de novo</string>
     <string name="settings_version">Versão %1$s</string>
     <string name="settings_done">Concluído</string>
+    <string name="settings_search">Pesquisar configurações</string>
+    <string name="settings_search_apps">Pesquisar apps</string>
+    <string name="settings_no_results">Nenhuma configuração encontrada</string>
+    <string name="settings_no_apps">Nenhum app encontrado</string>
+    <string name="clear_search">Limpar pesquisa</string>
 </resources>

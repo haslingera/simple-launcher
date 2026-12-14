@@ -156,4 +156,9 @@
     <string name="settings_intro">Revoir l\'introduction</string>
     <string name="settings_version">Version %1$s</string>
     <string name="settings_done">OK</string>
+    <string name="settings_search">Rechercher dans les paramètres</string>
+    <string name="settings_search_apps">Rechercher des applis</string>
+    <string name="settings_no_results">Aucun paramètre correspondant</string>
+    <string name="settings_no_apps">Aucune appli correspondante</string>
+    <string name="clear_search">Effacer la recherche</string>
 </resources>
