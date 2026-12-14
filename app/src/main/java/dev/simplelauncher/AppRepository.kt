@@ -165,5 +165,5 @@ private fun initials(label: String): String =
 
 private val diacritics = Regex("\\p{Mn}+")
 
-private fun normalize(s: String): String =
+internal fun normalize(s: String): String =
     Normalizer.normalize(s, Normalizer.Form.NFD).replace(diacritics, "").lowercase(Locale.getDefault())

@@ -119,7 +119,7 @@ class WeatherRepository(private val context: Context) {
             var first = -1
             for (i in 0 until times.length()) if (times.getString(i).take(13) >= nowHour) { first = i; break }
             if (first >= 0) for (i in first until minOf(first + 6, times.length())) {
-                val label = if (i == first) "Now" else LocalDateTime.parse(times.getString(i)).format(hourFormat)
+                val label = if (i == first) context.getString(R.string.weather_now) else LocalDateTime.parse(times.getString(i)).format(hourFormat)
                 val isNow = i == first
                 hours += HourForecast(
                     label = label,
@@ -138,7 +138,7 @@ class WeatherRepository(private val context: Context) {
             val lows = d.getJSONArray("temperature_2m_min")
             for (i in 0 until minOf(5, dates.length())) {
                 val date = LocalDate.parse(dates.getString(i))
-                val label = if (i == 0) "Today" else date.dayOfWeek.getDisplayName(TextStyle.FULL, locale)
+                val label = if (i == 0) context.getString(R.string.weather_today) else date.dayOfWeek.getDisplayName(TextStyle.FULL, locale)
                 days += DayForecast(
                     label = label.replaceFirstChar { it.titlecase(locale) },
                     description = describe(codes.getInt(i), true).replaceFirstChar { it.titlecase(locale) },
@@ -204,27 +204,30 @@ class WeatherRepository(private val context: Context) {
     }.getOrNull()
 
     /** WMO weather interpretation codes, as used by Open-Meteo. */
-    private fun describe(code: Int, isDay: Boolean): String = when (code) {
-        0 -> if (isDay) "sunny" else "clear"
-        1 -> if (isDay) "mostly sunny" else "mostly clear"
-        2 -> "partly cloudy"
-        3 -> "overcast"
-        45, 48 -> "foggy"
-        51, 53, 55 -> "drizzle"
-        56, 57 -> "icy drizzle"
-        61 -> "light rain"
-        63 -> "rain"
-        65 -> "heavy rain"
-        66, 67 -> "freezing rain"
-        71 -> "light snow"
-        73 -> "snow"
-        75 -> "heavy snow"
-        77 -> "snow grains"
-        80, 81 -> "rain showers"
-        82 -> "heavy showers"
-        85, 86 -> "snow showers"
-        95 -> "thunderstorm"
-        96, 99 -> "hailstorm"
-        else -> ""
-    }
+    private fun describe(code: Int, isDay: Boolean): String = weatherText(code, isDay)?.let(context::getString).orEmpty()
+}
+
+/** The words for a WMO weather code (as used by Open-Meteo), or null for an unknown code. */
+fun weatherText(code: Int, isDay: Boolean): Int? = when (code) {
+    0 -> if (isDay) R.string.weather_sunny else R.string.weather_clear
+    1 -> if (isDay) R.string.weather_mostly_sunny else R.string.weather_mostly_clear
+    2 -> R.string.weather_partly_cloudy
+    3 -> R.string.weather_overcast
+    45, 48 -> R.string.weather_foggy
+    51, 53, 55 -> R.string.weather_drizzle
+    56, 57 -> R.string.weather_icy_drizzle
+    61 -> R.string.weather_light_rain
+    63 -> R.string.weather_rain
+    65 -> R.string.weather_heavy_rain
+    66, 67 -> R.string.weather_freezing_rain
+    71 -> R.string.weather_light_snow
+    73 -> R.string.weather_snow
+    75 -> R.string.weather_heavy_snow
+    77 -> R.string.weather_snow_grains
+    80, 81 -> R.string.weather_rain_showers
+    82 -> R.string.weather_heavy_showers
+    85, 86 -> R.string.weather_snow_showers
+    95 -> R.string.weather_thunderstorm
+    96, 99 -> R.string.weather_hailstorm
+    else -> null
 }

@@ -1,0 +1,154 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Simple Launcher</string>
+    <string name="search_placeholder">搜索应用</string>
+    <string name="search_web">在%1$s中搜索“%2$s”</string>
+    <string name="the_web">网络</string>
+    <string name="engine_title">搜索引擎</string>
+    <string name="engine_first_title">选择网络搜索引擎</string>
+    <string name="screen_time_card">屏幕使用时间</string>
+    <string name="screen_time_allow">点按即可显示屏幕使用时间</string>
+    <string name="screen_time_open">今天的手机使用时间</string>
+    <string name="weather_tap">点按即可显示天气</string>
+    <string name="weather_loading">正在加载天气</string>
+    <string name="weather_credit">天气数据由 Open-Meteo 提供</string>
+    <string name="not_used_today">今天未使用</string>
+    <string name="app_info">应用信息</string>
+    <string name="uninstall">卸载</string>
+    <string name="more_results">还有 %1$d 个</string>
+    <string name="settings_title">设置</string>
+    <string name="not_set">未设置</string>
+    <string name="blocker_label">屏蔽最近任务</string>
+    <string name="blocker_description">每当最近任务界面打开时，都会把你带回主屏幕，这样你就不会立刻跳回刚离开的应用。Simple Launcher 只会检查哪个应用的窗口来到了前台，绝不会读取屏幕上的内容。</string>
+    <string name="blocker_title">屏蔽最近任务</string>
+    <string name="blocker_on">已开启</string>
+    <string name="blocker_off">已关闭 · 请在无障碍设置中开启</string>
+    <string name="pause_before_opening">打开前暂停一下</string>
+    <string name="pause_title">要打开%1$s吗？</string>
+    <string name="pause_usage">今天%1$s，%2$s</string>
+    <plurals name="pause_opened">
+        <item quantity="other">打开了 %d 次</item>
+    </plurals>
+    <string name="pause_not_opened">今天还没打开过</string>
+    <plurals name="pause_opened_today">
+        <item quantity="other">今天打开了 %d 次</item>
+    </plurals>
+    <string name="pause_dont_open">不打开</string>
+    <string name="pause_open_in">%1$d 秒后打开</string>
+    <string name="pause_open">打开</string>
+    <string name="pause_breathe_in">吸气</string>
+    <string name="pause_breathe_out">呼气</string>
+    <string name="favourite_on_home">主屏幕常用应用</string>
+    <string name="favourite_title">常用应用</string>
+    <string name="favourite_hint">在搜索中长按应用即可设置</string>
+    <string name="favourite_remove">%1$s · 点按即可移除</string>
+    <string name="favourite_open">打开%1$s</string>
+    <!-- Onboarding -->
+    <string name="ob_welcome_title">少看手机，多享生活</string>
+    <string name="ob_welcome_body">手机总想让你一直刷下去，但这个主屏幕不会。这里没有满屏争夺你注意力的应用，只在你需要时提供你要找的东西。</string>
+    <string name="ob_welcome_go">开始吧</string>
+    <string name="ob_home_title">设为你的主屏幕</string>
+    <string name="ob_home_body">每次按下主屏幕键，你看到的都是一片安静，而不是满屏图标。好习惯，就从这片刻的平静开始。</string>
+    <string name="ob_home_go">设为主屏幕</string>
+    <string name="ob_later">以后再说</string>
+    <string name="ob_time_title">了解时间都去哪儿了</string>
+    <string name="ob_time_body">我们会在显眼的位置，轻轻地告诉你今天用了多久手机。没有评判，只是一个友好的提醒。Android 会请你在设置中允许此权限。</string>
+    <string name="ob_time_go">显示屏幕使用时间</string>
+    <string name="ob_time_today">今天的手机使用时间</string>
+    <string name="ob_weather_title">看一眼，就放下</string>
+    <string name="ob_weather_body">看个天气，不该变成刷二十分钟手机。天气就在主屏幕上，看完就可以去做别的事。我们只使用你的大致位置。</string>
+    <string name="ob_weather_go">显示天气</string>
+    <string name="ob_pause_title">哪些应用让你停不下来？</string>
+    <string name="ob_pause_body">选出那些你会下意识打开的应用。在它们打开前，你会有一次缓慢的呼吸，问问自己：我现在真的需要它吗？</string>
+    <plurals name="ob_pause_go">
+        <item quantity="other">为 %d 个应用添加暂停</item>
+    </plurals>
+    <string name="ob_fav_title">一个应用，常伴身边</string>
+    <string name="ob_fav_body">并非所有应用都会让人分心。选一个真正让你的生活更美好的应用，比如音乐、地图或相机。它会出现在搜索栏旁边，点一下就能打开。</string>
+    <string name="ob_fav_go">将%1$s放在手边</string>
+    <string name="ob_done_title">欢迎使用更安静的手机</string>
+    <string name="ob_done_body">需要应用时，向上滑动或点按搜索栏；以后想更改任何设置，输入“设置”即可。不需要应用时，就放下手机，享受当下吧。</string>
+    <string name="ob_done_go">出发吧</string>
+    <string name="ob_continue">继续</string>
+    <string name="ob_not_now">暂时不用</string>
+    <!-- Durations: "2h 14m", "3h", "14m" -->
+    <string name="duration_hm">%1$d小时%2$d分钟</string>
+    <string name="duration_h">%1$d小时</string>
+    <string name="duration_m">%1$d分钟</string>
+    <!-- Weather (WMO codes from Open-Meteo) -->
+    <string name="weather_now">现在</string>
+    <string name="weather_today">今天</string>
+    <string name="weather_sunny">晴</string>
+    <string name="weather_clear">晴朗</string>
+    <string name="weather_mostly_sunny">大致晴朗</string>
+    <string name="weather_mostly_clear">大致晴朗</string>
+    <string name="weather_partly_cloudy">局部多云</string>
+    <string name="weather_overcast">阴</string>
+    <string name="weather_foggy">雾</string>
+    <string name="weather_drizzle">毛毛雨</string>
+    <string name="weather_icy_drizzle">冻毛毛雨</string>
+    <string name="weather_light_rain">小雨</string>
+    <string name="weather_rain">雨</string>
+    <string name="weather_heavy_rain">大雨</string>
+    <string name="weather_freezing_rain">冻雨</string>
+    <string name="weather_light_snow">小雪</string>
+    <string name="weather_snow">雪</string>
+    <string name="weather_heavy_snow">大雪</string>
+    <string name="weather_snow_grains">米雪</string>
+    <string name="weather_rain_showers">阵雨</string>
+    <string name="weather_heavy_showers">强阵雨</string>
+    <string name="weather_snow_showers">阵雪</string>
+    <string name="weather_thunderstorm">雷暴</string>
+    <string name="weather_hailstorm">冰雹</string>
+    <!-- Search: the row that opens the settings. Keywords: comma-separated words that show it (matched from the start). -->
+    <string name="settings_row">Simple Launcher 设置</string>
+    <string name="settings_keywords">设置,偏好设置,选项,shezhi,settings,preferences,options,simple launcher</string>
+    <!-- Suggesting apps to pause -->
+    <plurals name="suggest_opened_today">
+        <item quantity="other">你今天打开了%1$s %2$d 次。</item>
+    </plurals>
+    <string name="suggest_week">%1$s：过去 7 天共 %2$s。</string>
+    <string name="suggest_question">要在它打开前短暂暂停一下吗？</string>
+    <string name="suggest_add">添加暂停</string>
+    <string name="suggest_not_now">暂时不用</string>
+    <string name="suggest_added">%1$s 现在会在打开前暂停</string>
+    <string name="suggest_declined">两周内不会再推荐%1$s</string>
+    <!-- Weekly check-in -->
+    <string name="weekly_title">本周回顾</string>
+    <string name="weekly_body">这是你本周花时间最多的应用。要为其中一些添加暂停吗？</string>
+    <plurals name="weekly_stat">
+        <item quantity="other">本周 %1$s · 打开了 %2$d 次</item>
+    </plurals>
+    <string name="weekly_save">保存</string>
+    <string name="weekly_keep">保持不变</string>
+    <!-- Settings page -->
+    <string name="settings_back">返回</string>
+    <string name="settings_section_home">主屏幕</string>
+    <string name="settings_home_app">主屏幕应用</string>
+    <string name="settings_home_app_on">Simple Launcher 是你的主屏幕应用</string>
+    <string name="settings_home_app_off">点按即可将 Simple Launcher 设为主屏幕应用</string>
+    <string name="settings_favourite_none">无</string>
+    <string name="settings_weather">天气</string>
+    <string name="settings_weather_sub">使用你的大致位置</string>
+    <string name="settings_screen_time">屏幕使用时间</string>
+    <string name="settings_screen_time_sub">显示在主屏幕上</string>
+    <string name="settings_section_mindful">有意识地使用</string>
+    <string name="settings_paused">已设暂停的应用</string>
+    <plurals name="settings_paused_count">
+        <item quantity="other">%d 个应用在打开前会暂停</item>
+    </plurals>
+    <string name="settings_paused_none">暂无</string>
+    <string name="settings_suggest">推荐需要暂停的应用</string>
+    <string name="settings_suggest_sub">当你频繁打开某个应用时</string>
+    <string name="settings_weekly">每周回顾</string>
+    <string name="settings_weekly_sub">每周日简单回顾一下</string>
+    <string name="settings_section_search">搜索</string>
+    <string name="settings_web_search">网络搜索</string>
+    <string name="settings_section_language">语言</string>
+    <string name="settings_language">语言</string>
+    <string name="settings_language_system">系统默认</string>
+    <string name="settings_section_about">关于</string>
+    <string name="settings_intro">再次查看介绍</string>
+    <string name="settings_version">版本 %1$s</string>
+    <string name="settings_done">完成</string>
+</resources>

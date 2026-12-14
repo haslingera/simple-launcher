@@ -328,7 +328,7 @@ private fun WeatherPreview(weather: Weather?, c: Palette) {
             Text("${weather.temperature}${weather.unit}", fontSize = 32.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
             Icon(painterResource(weatherIcon(weather)), null, Modifier.size(28.dp), tint = c.fg)
         }
-        Text(weather.description, color = c.muted, style = MaterialTheme.typography.bodyMedium)
+        Text(weatherText(weather.code, weather.isDay)?.let { stringResource(it) }.orEmpty(), color = c.muted, style = MaterialTheme.typography.bodyMedium)
     }
 }
 

@@ -1,0 +1,154 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Simple Launcher</string>
+    <string name="search_placeholder">앱 검색</string>
+    <string name="search_web">%1$s에서 ‘%2$s’ 검색</string>
+    <string name="the_web">웹</string>
+    <string name="engine_title">검색 엔진</string>
+    <string name="engine_first_title">웹 검색에 사용할 서비스</string>
+    <string name="screen_time_card">사용 시간</string>
+    <string name="screen_time_allow">탭하여 사용 시간 보기</string>
+    <string name="screen_time_open">오늘 휴대전화 사용 시간</string>
+    <string name="weather_tap">탭하여 날씨 보기</string>
+    <string name="weather_loading">날씨 불러오는 중</string>
+    <string name="weather_credit">날씨 데이터 제공: Open-Meteo</string>
+    <string name="not_used_today">오늘 사용 안 함</string>
+    <string name="app_info">앱 정보</string>
+    <string name="uninstall">제거</string>
+    <string name="more_results">%1$d개 더보기</string>
+    <string name="settings_title">설정</string>
+    <string name="not_set">설정 안 됨</string>
+    <string name="blocker_label">최근 앱 화면 차단</string>
+    <string name="blocker_description">최근 앱 화면이 열릴 때마다 홈 화면으로 돌아가므로, 방금 나온 앱으로 바로 다시 들어갈 수 없어요. Simple Launcher는 어떤 앱의 창이 앞으로 나오는지만 확인하며, 화면의 내용은 절대 읽지 않아요.</string>
+    <string name="blocker_title">최근 앱 화면 차단</string>
+    <string name="blocker_on">사용</string>
+    <string name="blocker_off">사용 안 함 · 접근성 설정에서 켜 주세요</string>
+    <string name="pause_before_opening">열기 전에 잠시 멈추기</string>
+    <string name="pause_title">%1$s 앱을 열까요?</string>
+    <string name="pause_usage">오늘 %1$s, %2$s</string>
+    <plurals name="pause_opened">
+        <item quantity="other">%d번 열었어요</item>
+    </plurals>
+    <string name="pause_not_opened">오늘 열지 않았어요</string>
+    <plurals name="pause_opened_today">
+        <item quantity="other">오늘 %d번 열었어요</item>
+    </plurals>
+    <string name="pause_dont_open">열지 않기</string>
+    <string name="pause_open_in">%1$d초 후 열기</string>
+    <string name="pause_open">열기</string>
+    <string name="pause_breathe_in">숨을 들이쉬세요</string>
+    <string name="pause_breathe_out">숨을 내쉬세요</string>
+    <string name="favourite_on_home">홈 화면 즐겨찾기</string>
+    <string name="favourite_title">즐겨찾는 앱</string>
+    <string name="favourite_hint">검색에서 앱을 길게 눌러 설정하세요</string>
+    <string name="favourite_remove">%1$s · 탭하여 삭제</string>
+    <string name="favourite_open">%1$s 열기</string>
+    <!-- Onboarding -->
+    <string name="ob_welcome_title">휴대전화는 덜, 삶은 더</string>
+    <string name="ob_welcome_body">휴대전화는 계속 스크롤하도록 만들어져 있어요. 하지만 이 홈 화면은 달라요. 관심을 끌려는 앱들이 가득하지 않고, 찾을 때 필요한 것만 보여 줘요.</string>
+    <string name="ob_welcome_go">시작하기</string>
+    <string name="ob_home_title">홈 화면으로 설정하기</string>
+    <string name="ob_home_body">홈 버튼을 누를 때마다 아이콘 가득한 화면 대신 조용한 공간이 나타나요. 그 작은 평온함에서 더 나은 습관이 시작돼요.</string>
+    <string name="ob_home_go">홈 화면으로 설정</string>
+    <string name="ob_later">나중에</string>
+    <string name="ob_time_title">시간이 어디로 가는지 알아보기</string>
+    <string name="ob_time_body">오늘 휴대전화를 얼마나 사용했는지 잘 보이는 곳에 살며시 보여 드려요. 탓하려는 게 아니라 가볍게 알려 드리는 거예요. Android 설정에서 허용해 달라는 요청이 표시돼요.</string>
+    <string name="ob_time_go">사용 시간 보기</string>
+    <string name="ob_time_today">오늘 휴대전화 사용 시간</string>
+    <string name="ob_weather_title">잠깐 보고, 내려놓기</string>
+    <string name="ob_weather_body">날씨만 확인하려다 20분 동안 스크롤하게 되면 안 되겠죠. 날씨는 홈 화면에 바로 있으니 확인하고 넘어가면 돼요. 대략적인 위치만 사용해요.</string>
+    <string name="ob_weather_go">날씨 보기</string>
+    <string name="ob_pause_title">자꾸 손이 가는 앱이 있나요?</string>
+    <string name="ob_pause_body">무심코 여는 앱을 골라 보세요. 앱이 열리기 전에 천천히 한 번 숨 쉬며 ‘지금 정말 필요할까?’ 하고 스스로에게 물어볼 수 있어요.</string>
+    <plurals name="ob_pause_go">
+        <item quantity="other">앱 %d개에 멈춤 추가</item>
+    </plurals>
+    <string name="ob_fav_title">늘 가까이 두는 앱 하나</string>
+    <string name="ob_fav_body">모든 앱이 방해가 되는 건 아니에요. 음악, 지도, 카메라처럼 하루를 정말 더 좋게 만들어 주는 앱 하나를 골라 보세요. 검색창 옆에 자리를 잡아 탭 한 번으로 열 수 있어요.</string>
+    <string name="ob_fav_go">%1$s 가까이 두기</string>
+    <string name="ob_done_title">조용한 휴대전화에 오신 것을 환영해요</string>
+    <string name="ob_done_body">앱이 필요할 때는 위로 스와이프하거나 검색창을 탭하세요. 나중에 무언가를 바꾸고 싶다면 ‘설정’을 입력하면 돼요. 앱이 필요하지 않을 때는 휴대전화를 내려놓고 지금 이 순간을 즐겨 보세요.</string>
+    <string name="ob_done_go">시작해요</string>
+    <string name="ob_continue">계속</string>
+    <string name="ob_not_now">나중에</string>
+    <!-- Durations: "2h 14m", "3h", "14m" -->
+    <string name="duration_hm">%1$d시간 %2$d분</string>
+    <string name="duration_h">%1$d시간</string>
+    <string name="duration_m">%1$d분</string>
+    <!-- Weather (WMO codes from Open-Meteo) -->
+    <string name="weather_now">지금</string>
+    <string name="weather_today">오늘</string>
+    <string name="weather_sunny">맑음</string>
+    <string name="weather_clear">맑음</string>
+    <string name="weather_mostly_sunny">대체로 맑음</string>
+    <string name="weather_mostly_clear">대체로 맑음</string>
+    <string name="weather_partly_cloudy">구름 조금</string>
+    <string name="weather_overcast">흐림</string>
+    <string name="weather_foggy">안개</string>
+    <string name="weather_drizzle">이슬비</string>
+    <string name="weather_icy_drizzle">어는 이슬비</string>
+    <string name="weather_light_rain">약한 비</string>
+    <string name="weather_rain">비</string>
+    <string name="weather_heavy_rain">폭우</string>
+    <string name="weather_freezing_rain">어는 비</string>
+    <string name="weather_light_snow">약한 눈</string>
+    <string name="weather_snow">눈</string>
+    <string name="weather_heavy_snow">폭설</string>
+    <string name="weather_snow_grains">싸락눈</string>
+    <string name="weather_rain_showers">소나기</string>
+    <string name="weather_heavy_showers">강한 소나기</string>
+    <string name="weather_snow_showers">소낙눈</string>
+    <string name="weather_thunderstorm">뇌우</string>
+    <string name="weather_hailstorm">우박</string>
+    <!-- Search: the row that opens the settings. Keywords: comma-separated words that show it (matched from the start). -->
+    <string name="settings_row">Simple Launcher 설정</string>
+    <string name="settings_keywords">설정,환경설정,옵션,settings,preferences,options,simple launcher</string>
+    <!-- Suggesting apps to pause -->
+    <plurals name="suggest_opened_today">
+        <item quantity="other">오늘 %1$s 앱을 %2$d번 열었어요.</item>
+    </plurals>
+    <string name="suggest_week">%1$s: 지난 7일 동안 %2$s</string>
+    <string name="suggest_question">열기 전에 잠시 멈추는 시간을 추가할까요?</string>
+    <string name="suggest_add">멈춤 추가</string>
+    <string name="suggest_not_now">나중에</string>
+    <string name="suggest_added">이제 %1$s 앱을 열기 전에 잠시 멈춰요</string>
+    <string name="suggest_declined">2주 동안 %1$s 앱을 다시 추천하지 않을게요</string>
+    <!-- Weekly check-in -->
+    <string name="weekly_title">이번 주 돌아보기</string>
+    <string name="weekly_body">이번 주에 가장 많은 시간을 쓴 앱이에요. 멈춤을 추가해 볼까요?</string>
+    <plurals name="weekly_stat">
+        <item quantity="other">이번 주 %1$s · %2$d번 열었어요</item>
+    </plurals>
+    <string name="weekly_save">저장</string>
+    <string name="weekly_keep">그대로 두기</string>
+    <!-- Settings page -->
+    <string name="settings_back">뒤로</string>
+    <string name="settings_section_home">홈 화면</string>
+    <string name="settings_home_app">홈 앱</string>
+    <string name="settings_home_app_on">Simple Launcher가 홈 앱으로 설정되어 있어요</string>
+    <string name="settings_home_app_off">탭하여 Simple Launcher를 홈 앱으로 설정</string>
+    <string name="settings_favourite_none">없음</string>
+    <string name="settings_weather">날씨</string>
+    <string name="settings_weather_sub">대략적인 위치를 사용해요</string>
+    <string name="settings_screen_time">사용 시간</string>
+    <string name="settings_screen_time_sub">홈 화면에 표시돼요</string>
+    <string name="settings_section_mindful">마음챙김 사용</string>
+    <string name="settings_paused">멈춤 설정된 앱</string>
+    <plurals name="settings_paused_count">
+        <item quantity="other">앱 %d개가 열리기 전에 잠시 멈춰요</item>
+    </plurals>
+    <string name="settings_paused_none">아직 없음</string>
+    <string name="settings_suggest">멈춤 추가할 앱 추천</string>
+    <string name="settings_suggest_sub">앱을 자주 열 때</string>
+    <string name="settings_weekly">주간 돌아보기</string>
+    <string name="settings_weekly_sub">매주 일요일에 잠깐 돌아보기</string>
+    <string name="settings_section_search">검색</string>
+    <string name="settings_web_search">웹 검색</string>
+    <string name="settings_section_language">언어</string>
+    <string name="settings_language">언어</string>
+    <string name="settings_language_system">시스템 기본값</string>
+    <string name="settings_section_about">정보</string>
+    <string name="settings_intro">소개 다시 보기</string>
+    <string name="settings_version">버전 %1$s</string>
+    <string name="settings_done">완료</string>
+</resources>

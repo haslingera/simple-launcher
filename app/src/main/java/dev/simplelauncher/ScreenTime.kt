@@ -50,10 +50,25 @@ class ScreenTime(private val context: Context) {
      * none of its activities were (switching screens inside an app is not an open).
      */
     fun today(): Today? {
+        val midnight = LocalDate.now().atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli()
+        return usage(midnight, System.currentTimeMillis())
+    }
+
+    /** Each of the [n] days before today, most recent first (counted like [today]). */
+    fun pastDays(n: Int): List<Today>? {
+        if (!hasAccess()) return null
+        val zone = ZoneId.systemDefault()
+        val today = LocalDate.now()
+        return (1..n).mapNotNull { k ->
+            val day = today.minusDays(k.toLong())
+            usage(day.atStartOfDay(zone).toInstant().toEpochMilli(), day.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli())
+        }
+    }
+
+    /** Use between [midnight] and [now] (one day at most), counted like [today]. */
+    private fun usage(midnight: Long, now: Long): Today? {
         if (!hasAccess()) return null
         val usm = context.getSystemService(UsageStatsManager::class.java) ?: return null
-        val now = System.currentTimeMillis()
-        val midnight = LocalDate.now().atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli()
         // Start a few hours early, so apps opened before midnight and still open are seen.
         val events = usm.queryEvents(midnight - 6 * 60 * 60 * 1000L, now)
         val event = UsageEvents.Event()

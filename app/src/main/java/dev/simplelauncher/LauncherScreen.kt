@@ -1,5 +1,13 @@
 package dev.simplelauncher
 
+import androidx.compose.material3.Switch
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.ui.res.colorResource
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.MenuDefaults
@@ -264,13 +272,16 @@ private fun durationFor(velocityDpPerMs: Float, distanceDp: Float): Int {
     return (0.7f * distanceDp / speed).toInt().coerceIn(140, 380)
 }
 
-/** "2h 14m", "14m". */
-internal fun formatDuration(ms: Long): String {
-    val minutes = ms / 60_000
+/** "2h 14m", "3h", "14m" (in the app's language). */
+@Composable
+internal fun formatDuration(ms: Long): String = formatDuration(LocalContext.current.resources, ms)
+
+internal fun formatDuration(res: android.content.res.Resources, ms: Long): String {
+    val minutes = (ms / 60_000).toInt()
     return when {
-        minutes < 60 -> "${minutes}m"
-        minutes % 60 == 0L -> "${minutes / 60}h"
-        else -> "${minutes / 60}h ${minutes % 60}m"
+        minutes < 60 -> res.getString(R.string.duration_m, minutes)
+        minutes % 60 == 0 -> res.getString(R.string.duration_h, minutes / 60)
+        else -> res.getString(R.string.duration_hm, minutes / 60, minutes % 60)
     }
 }
 
@@ -287,6 +298,7 @@ fun LauncherScreen(
     onBackdropProgress: (Float) -> Unit,
     onRequestLocation: () -> Unit,
     onExpandNotifications: () -> Unit,
+    onOpenSettings: () -> Unit = {},
 ) {
     val scope = rememberCoroutineScope()
     val keyboard = LocalSoftwareKeyboardController.current
@@ -326,7 +338,28 @@ fun LauncherScreen(
     val engine by vm.engine.collectAsStateWithLifecycle()
     val screenTime by vm.screenTime.collectAsStateWithLifecycle()
     val favourite by vm.favourite.collectAsStateWithLifecycle()
-    var settingsOpen by remember { mutableStateOf(false) }
+    val showWeather by vm.showWeather.collectAsStateWithLifecycle()
+    val showScreenTime by vm.showScreenTime.collectAsStateWithLifecycle()
+    val pausedApps by vm.pausedApps.collectAsStateWithLifecycle()
+    val weekly by vm.weekly.collectAsStateWithLifecycle()
+    // Typing "settings" (or the words for it in the app's language) offers Simple Launcher's settings.
+    val settingsWords = stringResource(R.string.settings_keywords)
+    val settingsMatch = remember(query, settingsWords) { matchesSettings(query, settingsWords) }
+    // A suggestion to pause the top match, and the line that replaces it once answered.
+    var suggestNote by remember { mutableStateOf<String?>(null) }
+    val topMatch = results.firstOrNull()
+    var suggestAnswered by remember { mutableIntStateOf(0) }
+    val suggestion = remember(topMatch?.key, query.isBlank(), settingsMatch, pausedApps, appTimes, suggestAnswered) {
+        if (query.isBlank() || settingsMatch) null else vm.suggestionFor(topMatch)
+    }
+    LaunchedEffect(suggestion?.app?.key) { suggestion?.let { vm.suggestionShown(it.app) } }
+    LaunchedEffect(suggestNote) {
+        if (suggestNote != null) {
+            delay(2600)
+            suggestNote = null
+        }
+    }
+    val context = LocalContext.current
     // Whether our search field has focus, and whether the bar should still ride on the keyboard
     // after the search closed (until the keyboard is gone).
     var fieldFocused by remember { mutableStateOf(false) }
@@ -536,7 +569,6 @@ fun LauncherScreen(
     LaunchedEffect(homeSignal) {
         if (homeSignal == 0) return@LaunchedEffect
         forecastOpen = false
-        settingsOpen = false
         if (searchOpen) close()
         if (dragging || pullAnim.value != 0f) {
             dragging = false
@@ -691,7 +723,7 @@ fun LauncherScreen(
                 if (searchOpen) return@pointerInput
                 detectTapGestures(onLongPress = {
                     view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
-                    settingsOpen = true
+                    onOpenSettings()
                 })
             }
             .pointerInput(searchOpen) {
@@ -784,7 +816,7 @@ fun LauncherScreen(
             },
     ) {
         // Searching: today's screen time, centred in the space above the results.
-        screenTime?.let { ms ->
+        screenTime?.takeIf { showScreenTime }?.let { ms ->
             Box(
                 Modifier
                     .fillMaxSize()
@@ -839,7 +871,7 @@ fun LauncherScreen(
         // 4 rows (and the stack) when today's screen time shows above them; without it, the
         // results may use all the space up to the status bar.
         val statusBarHeight = WindowInsets.statusBarsIgnoringVisibility.getTop(density).toFloat()
-        val listHeight = if (screenTime != null || rootHeight == 0f) ListHeight else with(density) {
+        val listHeight = if ((screenTime != null && showScreenTime) || rootHeight == 0f) ListHeight else with(density) {
             (rootHeight - openBottom - statusBarHeight).toDp() - BarBlock - 8.dp
         }.coerceAtLeast(ListHeight)
         SearchContent(
@@ -891,6 +923,35 @@ fun LauncherScreen(
             appMenu = appMenu,
             engine = engine,
             onSearchWeb = ::searchTheWeb,
+            settingsRow = settingsMatch,
+            onOpenSettings = {
+                close()
+                onOpenSettings()
+            },
+            suggestion = suggestion?.let { sg ->
+                val label = sg.app.label
+                val line = if (sg.opensToday >= 2) {
+                    pluralStringResource(R.plurals.suggest_opened_today, sg.opensToday, label, sg.opensToday)
+                } else {
+                    stringResource(R.string.suggest_week, label, formatDuration(sg.weekMillis))
+                }
+                line + " " + stringResource(R.string.suggest_question)
+            },
+            suggestNote = suggestNote,
+            onSuggestAccept = {
+                suggestion?.let { sg ->
+                    vm.acceptSuggestion(sg.app)
+                    suggestNote = context.getString(R.string.suggest_added, sg.app.label)
+                    suggestAnswered++
+                }
+            },
+            onSuggestDecline = {
+                suggestion?.let { sg ->
+                    vm.declineSuggestion(sg.app)
+                    suggestNote = context.getString(R.string.suggest_declined, sg.app.label)
+                    suggestAnswered++
+                }
+            },
             onDismiss = { velocityDpPerMs ->
                 when {
                     velocityDpPerMs != null -> close(durationFor(velocityDpPerMs, openBottom / density.density))
@@ -904,6 +965,8 @@ fun LauncherScreen(
         // Home: the bento cards, right above the search bar. Drawn last: the search layer covers
         // the whole screen, and Compose gives a touch only to the topmost sibling under it.
         BentoCards(
+            showWeather = showWeather,
+            showScreenTime = showScreenTime,
             weather = weather,
             hasLocationPermission = vm.hasLocationPermission(),
             screenTime = screenTime,
@@ -995,16 +1058,6 @@ fun LauncherScreen(
         )
     }
 
-    if (settingsOpen) {
-        SettingsDialog(
-            engine = engine,
-            favourite = favourite?.label,
-            onClearFavourite = vm::clearFavourite,
-            onEngine = { settingsOpen = false; pickerFor = "" },
-            onDismiss = { settingsOpen = false },
-        )
-    }
-
     pickerFor?.let { pending ->
         SearchEnginePicker(
             title = stringResource(if (pending.isEmpty()) R.string.engine_title else R.string.engine_first_title),
@@ -1019,6 +1072,13 @@ fun LauncherScreen(
             },
             onDismiss = { pickerFor = null },
         )
+    }
+
+    // The weekly check-in, on the plain home screen only.
+    weekly?.let { list ->
+        if (!searchOpen && pausing == null && !forecastOpen) {
+            WeeklyCheckIn(list, vm::cachedIcon, vm::icon) { picked -> vm.finishWeekly(picked) }
+        }
     }
 
     val forecast = weather
@@ -1051,6 +1111,8 @@ fun weatherIcon(code: Int, isDay: Boolean): Int = when (code) {
 /** The home screen's two cards: weather (narrower) and today's screen time, as wide as the bar. */
 @Composable
 private fun BentoCards(
+    showWeather: Boolean,
+    showScreenTime: Boolean,
     weather: Weather?,
     hasLocationPermission: Boolean,
     screenTime: Long?,
@@ -1066,10 +1128,10 @@ private fun BentoCards(
     BoxWithConstraints(modifier.fillMaxWidth()) {
     val cards = maxWidth - CardGap
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(CardGap)) {
-        BentoCard(
+        if (showWeather) BentoCard(
             value = weather?.let { "${it.temperature}${it.unit}" } ?: "–",
             label = when {
-                weather != null -> weather.description.replaceFirstChar { it.titlecase(locale) }
+                weather != null -> weatherText(weather.code, weather.isDay)?.let { stringResource(it) }.orEmpty()
                 !hasLocationPermission -> stringResource(R.string.weather_tap)
                 else -> stringResource(R.string.weather_loading)
             },
@@ -1078,12 +1140,13 @@ private fun BentoCards(
             onClick = onWeather,
             // As wide as its label needs ("Partly cloudy"), never narrower than its share and
             // never squeezing screen time below its own.
-            modifier = Modifier
+            modifier = (if (showScreenTime) Modifier
                 .widthIn(min = cards * WEATHER_SHARE, max = maxOf(cards * WEATHER_SHARE, cards - ScreenTimeMinWidth))
+                else Modifier.weight(1f))
                 .popIn(0),
         )
-        BentoCard(
-            value = screenTime?.let(::formatDuration) ?: "–",
+        if (showScreenTime) BentoCard(
+            value = screenTime?.let { formatDuration(it) } ?: "–",
             label = stringResource(if (screenTime != null) R.string.screen_time_card else R.string.screen_time_allow),
             icon = R.drawable.ic_hourglass,
             enabled = enabled,
@@ -1150,7 +1213,7 @@ private fun ForecastSheet(weather: Weather) {
                 Text("${weather.temperature}${weather.unit}", style = type.displayMedium)
                 Text(
                     listOfNotNull(
-                        weather.description.replaceFirstChar { it.titlecase(locale) },
+                        weatherText(weather.code, weather.isDay)?.let { stringResource(it) }.orEmpty(),
                         today?.let { "H ${it.high}°  L ${it.low}°" },
                     ).joinToString("  ·  "),
                     style = type.bodyLarge,
@@ -1184,7 +1247,7 @@ private fun ForecastSheet(weather: Weather) {
             Row(Modifier.fillMaxWidth().height(48.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(day.label, style = type.bodyLarge, modifier = Modifier.weight(1f))
                 Icon(painterResource(weatherIcon(day.code, true)), contentDescription = null, tint = colors.primary, modifier = Modifier.padding(end = 12.dp).size(24.dp))
-                Text(day.description, style = type.bodyLarge, color = colors.onSurfaceVariant, modifier = Modifier.width(112.dp), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(weatherText(day.code, true)?.let { stringResource(it) }.orEmpty(), style = type.bodyLarge, color = colors.onSurfaceVariant, modifier = Modifier.width(112.dp), maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text("${day.high}° / ${day.low}°", style = type.bodyLarge, textAlign = TextAlign.End, modifier = Modifier.width(80.dp))
             }
         }
@@ -1226,6 +1289,15 @@ private fun SearchContent(
     appMenu: AppMenu,
     engine: SearchEngine?,
     onSearchWeb: () -> Unit,
+    /** Whether the query asks for the settings: a row for them shows first. */
+    settingsRow: Boolean,
+    onOpenSettings: () -> Unit,
+    /** The text of a suggestion to pause the top match, or null. */
+    suggestion: String?,
+    /** Shown in the suggestion's place for a moment once it is answered. */
+    suggestNote: String?,
+    onSuggestAccept: () -> Unit,
+    onSuggestDecline: () -> Unit,
     /** Called with the swipe's downward speed in dp/ms, or null for a tap or key. */
     onDismiss: (Float?) -> Unit,
 ) {
@@ -1318,13 +1390,23 @@ private fun SearchContent(
                 // Best match at the bottom, right above the search bar. Rows that don't fit fold
                 // into a stack of icons at the top; dragging down brings them out one by one. The
                 // rows run down behind the bar.
+                // A suggestion card sits right above the bar; the rows make room for it.
+                val cardShown = open && (suggestion != null || suggestNote != null)
+                var cardHeight by remember { mutableStateOf(0.dp) }
+                val cardSpace by animateDpAsState(
+                    if (cardShown) cardHeight + 8.dp else 0.dp,
+                    tween(320, easing = Emphasized),
+                    label = "card",
+                )
                 StackedResults(
                     open = open,
                     query = query,
                     results = results,
                     appTimes = appTimes,
                     engine = engine,
-                    rowsBottom = listHeight,
+                    settingsRow = settingsRow,
+                    onOpenSettings = onOpenSettings,
+                    rowsBottom = (listHeight - cardSpace).coerceAtLeast(RowHeight + StackHeight),
                     cachedIcon = cachedIcon,
                     loadIcon = loadIcon,
                     onLaunch = onLaunch,
@@ -1358,13 +1440,33 @@ private fun SearchContent(
                             )
                         },
                 )
+                androidx.compose.animation.AnimatedVisibility(
+                    visible = cardShown,
+                    enter = fadeIn(tween(240, 80)) + slideInVertically(tween(320, easing = Emphasized)) { it / 3 },
+                    exit = fadeOut(tween(160)),
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .padding(start = OpenInset, end = OpenInset, bottom = BarBlock)
+                        .onSizeChanged { with(density) { if (it.height > 0) cardHeight = it.height.toDp() } },
+                ) {
+                    SuggestionCard(
+                        text = suggestNote ?: suggestion.orEmpty(),
+                        answered = suggestNote != null,
+                        onAccept = onSuggestAccept,
+                        onDecline = onSuggestDecline,
+                    )
+                }
                 SearchField(
                     query = query,
                     onQueryChange = onQueryChange,
                     acceptsInput = open,
                     onGo = {
                         val top = results.firstOrNull()
-                        if (top != null) onLaunch(top) else if (query.isNotBlank()) onSearchWeb()
+                        when {
+                            settingsRow -> onOpenSettings()
+                            top != null -> onLaunch(top)
+                            query.isNotBlank() -> onSearchWeb()
+                        }
                     },
                     focusRequester = focus,
                     onFocused = { hasFocus = it; onFieldFocused(it) },
@@ -1397,6 +1499,8 @@ private fun StackedResults(
     results: List<AppEntry>,
     appTimes: Map<String, Long>?,
     engine: SearchEngine?,
+    settingsRow: Boolean,
+    onOpenSettings: () -> Unit,
     rowsBottom: Dp,
     cachedIcon: (AppEntry) -> ImageBitmap?,
     loadIcon: suspend (AppEntry, Int) -> ImageBitmap?,
@@ -1413,7 +1517,9 @@ private fun StackedResults(
     LaunchedEffect(query, open) { menuFor = null }
     val colors = MaterialTheme.colorScheme
     val showWeb = query.isNotBlank()
-    val count = results.size + if (showWeb) 1 else 0
+    // Rows: the settings row (when asked for) first, then the apps, then the web search.
+    val first = if (settingsRow) 1 else 0
+    val count = first + results.size + if (showWeb) 1 else 0
 
     val rowPx = with(density) { RowHeight.toPx() }
     val stackPx = with(density) { StackHeight.toPx() }
@@ -1498,19 +1604,24 @@ private fun StackedResults(
         ),
     ) {
         for (i in 0 until count) {
-            val isWeb = i == results.size
-            val app = if (isWeb) null else results[i]
-            key(app?.key ?: "web") {
+            val isSettings = settingsRow && i == 0
+            val isWeb = !isSettings && i - first == results.size
+            val app = if (isWeb || isSettings) null else results[i - first]
+            key(app?.key ?: if (isSettings) "settings" else "web") {
                 StackRow(
-                    label = if (app != null) app.label else stringResource(
-                        R.string.search_web,
-                        engine?.label ?: stringResource(R.string.the_web),
-                        query.trim(),
-                    ),
+                    label = when {
+                        app != null -> app.label
+                        isSettings -> stringResource(R.string.settings_row)
+                        else -> stringResource(
+                            R.string.search_web,
+                            engine?.label ?: stringResource(R.string.the_web),
+                            query.trim(),
+                        )
+                    },
                     // Only on the highlighted top match (the one Enter opens), and only with usage
                     // access. Under a minute counts as not used ("0m" would read oddly).
                     time = if (app == null || i != 0 || appTimes == null) null else {
-                        appTimes[app.component.packageName]?.takeIf { it >= 60_000 }?.let(::formatDuration)
+                        appTimes[app.component.packageName]?.takeIf { it >= 60_000 }?.let { formatDuration(it) }
                             ?: stringResource(R.string.not_used_today)
                     },
                     // The top match is highlighted (Enter opens it); the web row only when no app matches.
@@ -1531,6 +1642,7 @@ private fun StackedResults(
                         when {
                             unfolded(i) < 1f -> unfoldAll()
                             app != null -> onLaunch(app)
+                            isSettings -> onOpenSettings()
                             else -> onSearchWeb()
                         }
                     },
@@ -1555,6 +1667,16 @@ private fun StackedResults(
                             menu = appMenu,
                             onDismiss = { menuFor = null },
                         )
+                    } else if (isSettings) {
+                        // The app's own flower, on its own background colour.
+                        Box(
+                            Modifier
+                                .size(IconSize)
+                                .background(colorResource(R.color.brand_background), CircleShape),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Image(painterResource(R.drawable.ic_launcher_flower), contentDescription = null, modifier = Modifier.size(IconSize * 1.6f))
+                        }
                     } else {
                         Box(
                             Modifier
@@ -2137,7 +2259,7 @@ private fun SearchEnginePicker(
 
 /** Material 3 single-choice dialog. */
 @Composable
-private fun <T> OptionPicker(
+internal fun <T> OptionPicker(
     title: String,
     options: List<T>,
     label: @Composable (T) -> String,
@@ -2168,60 +2290,6 @@ private fun <T> OptionPicker(
         },
         confirmButton = {},
         dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(android.R.string.cancel)) } },
-    )
-}
-
-/** Long-press settings: the web search engine, the favourite app, and blocking recents. */
-@Composable
-private fun SettingsDialog(
-    engine: SearchEngine?,
-    favourite: String?,
-    onClearFavourite: () -> Unit,
-    onEngine: () -> Unit,
-    onDismiss: () -> Unit,
-) {
-    val context = LocalContext.current
-    val blockerAvailable = remember { RecentsBlocker.isAvailable(context) }
-    val blockerOn = remember { RecentsBlocker.isEnabled(context) }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(stringResource(R.string.settings_title)) },
-        text = {
-            Column {
-                ListItem(
-                    supportingContent = { Text(engine?.label ?: stringResource(R.string.not_set)) },
-                    colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                    modifier = Modifier.clip(MaterialTheme.shapes.medium).clickable(onClick = onEngine),
-                ) { Text(stringResource(R.string.engine_title)) }
-                // The favourite is set from an app's long-press menu; here it can be removed.
-                ListItem(
-                    supportingContent = {
-                        Text(
-                            if (favourite != null) stringResource(R.string.favourite_remove, favourite)
-                            else stringResource(R.string.favourite_hint),
-                        )
-                    },
-                    colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                    modifier = Modifier.clip(MaterialTheme.shapes.medium)
-                        .then(if (favourite != null) Modifier.clickable(onClick = onClearFavourite) else Modifier),
-                ) { Text(stringResource(R.string.favourite_title)) }
-                if (blockerAvailable) ListItem(
-                    supportingContent = {
-                        Text(stringResource(if (blockerOn) R.string.blocker_on else R.string.blocker_off))
-                    },
-                    colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                    modifier = Modifier.clip(MaterialTheme.shapes.medium).clickable {
-                        onDismiss()
-                        runCatching {
-                            context.startActivity(
-                                Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
-                            )
-                        }
-                    },
-                ) { Text(stringResource(R.string.blocker_title)) }
-            }
-        },
-        confirmButton = { TextButton(onClick = onDismiss) { Text(stringResource(android.R.string.ok)) } },
     )
 }
 
@@ -2359,3 +2427,111 @@ private fun SearchField(
 
 private val IconSize = 40.dp
 private val IconInset = 8.dp
+
+/** Whether [query] asks for the settings: the start of one of the comma-separated [keywords]. */
+internal fun matchesSettings(query: String, keywords: String): Boolean {
+    val q = normalize(query.trim())
+    if (q.length < 3) return false
+    return (keywords.split(',') + "settings" + "simple launcher").any { normalize(it.trim()).startsWith(q) }
+}
+
+/** A suggestion to pause the top match, right above the search bar; once answered, a short note. */
+@Composable
+private fun SuggestionCard(text: String, answered: Boolean, onAccept: () -> Unit, onDecline: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(24.dp))
+            .background(colors.surfaceContainerHigh)
+            .padding(start = 16.dp, end = 12.dp, top = 14.dp, bottom = if (answered) 14.dp else 8.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            SmallFlower(colors.primary, Modifier.size(28.dp))
+            Spacer(Modifier.width(12.dp))
+            Text(text, style = MaterialTheme.typography.bodyMedium, color = colors.onSurface, modifier = Modifier.weight(1f))
+        }
+        if (!answered) {
+            Row(Modifier.fillMaxWidth().padding(top = 6.dp), horizontalArrangement = Arrangement.End) {
+                TextButton(onClick = onDecline) { Text(stringResource(R.string.suggest_not_now)) }
+                Spacer(Modifier.width(4.dp))
+                Button(onClick = onAccept) { Text(stringResource(R.string.suggest_add)) }
+            }
+        }
+    }
+}
+
+/** The pause flower, small and still. */
+@Composable
+internal fun SmallFlower(color: Color, modifier: Modifier) {
+    Canvas(modifier) {
+        val r = size.minDimension * 0.19f
+        val d = size.minDimension * 0.17f
+        repeat(6) { i ->
+            val a = Math.toRadians(i * 60.0 - 90.0)
+            drawCircle(color.copy(alpha = 0.28f), r, center + Offset((d * cos(a)).toFloat(), (d * sin(a)).toFloat()))
+        }
+    }
+}
+
+/** Once a week: the apps that took the most time, with a switch to add a pause to each. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun WeeklyCheckIn(
+    apps: List<LauncherViewModel.WeekApp>,
+    cachedIcon: (AppEntry) -> ImageBitmap?,
+    loadIcon: suspend (AppEntry, Int) -> ImageBitmap?,
+    onDone: (Set<String>) -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    val density = LocalDensity.current
+    val on = remember(apps) { mutableStateMapOf<String, Boolean>().apply { apps.forEach { put(it.app.key, it.suggested) } } }
+    val chosen = { on.filterValues { it }.keys }
+    ModalBottomSheet(onDismissRequest = { onDone(emptySet()) }) {
+        Column(
+            Modifier.fillMaxWidth().padding(start = 24.dp, end = 24.dp, bottom = 24.dp).navigationBarsPadding(),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            SmallFlower(colors.primary, Modifier.size(56.dp))
+            Spacer(Modifier.height(12.dp))
+            Text(stringResource(R.string.weekly_title), style = MaterialTheme.typography.headlineSmall, color = colors.onSurface)
+            Spacer(Modifier.height(8.dp))
+            Text(
+                stringResource(R.string.weekly_body),
+                style = MaterialTheme.typography.bodyMedium,
+                color = colors.onSurfaceVariant,
+                textAlign = TextAlign.Center,
+            )
+            Spacer(Modifier.height(16.dp))
+            apps.forEach { item ->
+                val iconPx = with(density) { IconSize.roundToPx() }
+                val icon by produceState(cachedIcon(item.app), item.app.key) { if (value == null) value = loadIcon(item.app, iconPx) }
+                val checked = on[item.app.key] == true
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(16.dp))
+                        .clickable { on[item.app.key] = !checked }
+                        .padding(vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Box(Modifier.size(IconSize)) { icon?.let { Image(it, null, Modifier.size(IconSize)) } }
+                    Spacer(Modifier.width(16.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(item.app.label, style = MaterialTheme.typography.bodyLarge, color = colors.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(
+                            pluralStringResource(R.plurals.weekly_stat, item.opens, formatDuration(item.millis), item.opens),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = colors.onSurfaceVariant,
+                        )
+                    }
+                    Switch(checked = checked, onCheckedChange = { on[item.app.key] = it })
+                }
+            }
+            Spacer(Modifier.height(16.dp))
+            Button(onClick = { onDone(chosen()) }, modifier = Modifier.fillMaxWidth().height(52.dp)) {
+                Text(stringResource(if (chosen().isEmpty()) R.string.weekly_keep else R.string.weekly_save))
+            }
+        }
+    }
+}

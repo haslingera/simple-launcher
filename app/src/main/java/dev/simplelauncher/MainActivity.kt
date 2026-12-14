@@ -44,6 +44,19 @@ class MainActivity : ComponentActivity() {
     private val homeSignal = mutableIntStateOf(0)
     private var started = false
 
+    /** Simple Launcher's settings page, over the home screen. */
+    private val settingsOpen = mutableStateOf(false)
+    private val language = mutableStateOf("")
+
+    override fun attachBaseContext(newBase: android.content.Context) {
+        super.attachBaseContext(Language.wrap(newBase))
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putBoolean("settings", settingsOpen.value)
+    }
+
     private var lastProgress = 0f
 
     /** Whether the current wallpaper is light, so text on it must be dark. */
@@ -64,6 +77,10 @@ class MainActivity : ComponentActivity() {
             navigationBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
         )
         super.onCreate(savedInstanceState)
+        // Restarted for a new language: keep the settings page open, and redo the weather's words.
+        settingsOpen.value = savedInstanceState?.getBoolean("settings") ?: false
+        language.value = Language.current(this)
+        vm.reloadWeatherText()
 
         setContent {
             LauncherTheme {
@@ -86,7 +103,19 @@ class MainActivity : ComponentActivity() {
                     onBackdropProgress = ::onSearchProgress,
                     onRequestLocation = ::requestLocation,
                     onExpandNotifications = ::expandNotifications,
+                    onOpenSettings = { settingsOpen.value = true },
                 )
+                if (settingsOpen.value) {
+                    SettingsPage(
+                        vm = vm,
+                        isHome = ::isDefaultHome,
+                        onSetHome = { askToBecomeHome() },
+                        onRequestLocation = ::requestLocation,
+                        language = language.value,
+                        onLanguage = { Language.set(this, it) },
+                        onBack = { settingsOpen.value = false },
+                    )
+                }
             }
         }
 
@@ -219,6 +248,7 @@ class MainActivity : ComponentActivity() {
         // same animation as back, instead of snapping everything at once (which overlapped
         // with the keyboard and the system's own gesture animation). Not on screen: reset.
         if (started) homeSignal.intValue++ else resetSignal.intValue++
+        settingsOpen.value = false
     }
 
     /** The search's opaque background fades in with [progress] (0 = home, 1 = open). */

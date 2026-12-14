@@ -1,0 +1,154 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Simple Launcher</string>
+    <string name="search_placeholder">アプリを検索</string>
+    <string name="search_web">%1$sで「%2$s」を検索</string>
+    <string name="the_web">ウェブ</string>
+    <string name="engine_title">検索エンジン</string>
+    <string name="engine_first_title">ウェブ検索に使うサービス</string>
+    <string name="screen_time_card">スクリーンタイム</string>
+    <string name="screen_time_allow">タップしてスクリーンタイムを表示</string>
+    <string name="screen_time_open">今日のスマホ時間</string>
+    <string name="weather_tap">タップして天気を表示</string>
+    <string name="weather_loading">天気を読み込み中</string>
+    <string name="weather_credit">天気データ提供: Open-Meteo</string>
+    <string name="not_used_today">今日は未使用</string>
+    <string name="app_info">アプリ情報</string>
+    <string name="uninstall">アンインストール</string>
+    <string name="more_results">他 %1$d 件</string>
+    <string name="settings_title">設定</string>
+    <string name="not_set">未設定</string>
+    <string name="blocker_label">最近使ったアプリをブロック</string>
+    <string name="blocker_description">最近使ったアプリの画面が開くたびにホーム画面に戻るので、さっきまで使っていたアプリにすぐ戻ることはできなくなります。Simple Launcher が確認するのは、どのアプリのウィンドウが前面に来たかだけです。画面の内容を読み取ることはありません。</string>
+    <string name="blocker_title">最近使ったアプリをブロック</string>
+    <string name="blocker_on">オン</string>
+    <string name="blocker_off">オフ · ユーザー補助の設定でオンにできます</string>
+    <string name="pause_before_opening">開く前にひと呼吸</string>
+    <string name="pause_title">%1$sを開きますか？</string>
+    <string name="pause_usage">今日は%1$s、%2$s</string>
+    <plurals name="pause_opened">
+        <item quantity="other">%d回起動</item>
+    </plurals>
+    <string name="pause_not_opened">今日はまだ開いていません</string>
+    <plurals name="pause_opened_today">
+        <item quantity="other">今日は%d回開きました</item>
+    </plurals>
+    <string name="pause_dont_open">開かない</string>
+    <string name="pause_open_in">%1$d秒後に開けます</string>
+    <string name="pause_open">開く</string>
+    <string name="pause_breathe_in">息を吸って</string>
+    <string name="pause_breathe_out">息を吐いて</string>
+    <string name="favourite_on_home">ホームのお気に入り</string>
+    <string name="favourite_title">お気に入りのアプリ</string>
+    <string name="favourite_hint">検索結果でアプリを長押しすると設定できます</string>
+    <string name="favourite_remove">%1$s · タップで解除</string>
+    <string name="favourite_open">%1$sを開く</string>
+    <!-- Onboarding -->
+    <string name="ob_welcome_title">スマホは少なめに、毎日をもっと豊かに</string>
+    <string name="ob_welcome_body">スマホはつい見続けてしまうように作られています。でも、このホーム画面は違います。注意を引こうとするアプリが並ぶこともなく、探したときに必要なものだけが見つかります。</string>
+    <string name="ob_welcome_go">はじめましょう</string>
+    <string name="ob_home_title">ホームアプリに設定</string>
+    <string name="ob_home_body">ホームボタンを押すたびに、アイコンの並ぶ画面ではなく静かな場所にたどり着きます。その小さな落ち着きの時間が、よい習慣の始まりです。</string>
+    <string name="ob_home_go">ホームアプリにする</string>
+    <string name="ob_later">あとで</string>
+    <string name="ob_time_title">時間の使い方を知る</string>
+    <string name="ob_time_body">今日スマホを使った時間を、目に入る場所にそっと表示します。責めるためではなく、ちょっとしたきっかけとして。Android の設定で許可を求められます。</string>
+    <string name="ob_time_go">スクリーンタイムを表示</string>
+    <string name="ob_time_today">今日のスマホ時間</string>
+    <string name="ob_weather_title">さっと見て、スマホを置く</string>
+    <string name="ob_weather_body">天気を確認するだけのつもりが、20分もスクロールしてしまうことはありませんか。天気はホーム画面にあるので、見たらすぐに次へ進めます。使うのはおおよその位置情報だけです。</string>
+    <string name="ob_weather_go">天気を表示</string>
+    <string name="ob_pause_title">ついつい開いてしまうアプリは？</string>
+    <string name="ob_pause_body">何気なく開いてしまうアプリを選んでください。開く前にゆっくりひと呼吸して、「今、本当に必要？」と自分に問いかけられます。</string>
+    <plurals name="ob_pause_go">
+        <item quantity="other">%d個のアプリにひと呼吸を追加</item>
+    </plurals>
+    <string name="ob_fav_title">いつも手の届くところに、ひとつだけ</string>
+    <string name="ob_fav_body">すべてのアプリが気を散らすわけではありません。音楽、地図、カメラなど、毎日を本当に良くしてくれるアプリをひとつ選んでください。検索バーの隣に置かれ、タップひとつで開けます。</string>
+    <string name="ob_fav_go">%1$sを近くに置く</string>
+    <string name="ob_done_title">静かなスマホへようこそ</string>
+    <string name="ob_done_body">アプリが必要なときは、上にスワイプするか検索バーをタップしてください。設定はあとから「設定」と入力すれば変更できます。アプリが必要ないときは、スマホを置いて今を楽しみましょう。</string>
+    <string name="ob_done_go">はじめる</string>
+    <string name="ob_continue">続ける</string>
+    <string name="ob_not_now">今はしない</string>
+    <!-- Durations: "2h 14m", "3h", "14m" -->
+    <string name="duration_hm">%1$d時間%2$d分</string>
+    <string name="duration_h">%1$d時間</string>
+    <string name="duration_m">%1$d分</string>
+    <!-- Weather (WMO codes from Open-Meteo) -->
+    <string name="weather_now">現在</string>
+    <string name="weather_today">今日</string>
+    <string name="weather_sunny">晴れ</string>
+    <string name="weather_clear">快晴</string>
+    <string name="weather_mostly_sunny">おおむね晴れ</string>
+    <string name="weather_mostly_clear">おおむね晴れ</string>
+    <string name="weather_partly_cloudy">晴れ時々くもり</string>
+    <string name="weather_overcast">くもり</string>
+    <string name="weather_foggy">霧</string>
+    <string name="weather_drizzle">霧雨</string>
+    <string name="weather_icy_drizzle">着氷性の霧雨</string>
+    <string name="weather_light_rain">小雨</string>
+    <string name="weather_rain">雨</string>
+    <string name="weather_heavy_rain">大雨</string>
+    <string name="weather_freezing_rain">着氷性の雨</string>
+    <string name="weather_light_snow">小雪</string>
+    <string name="weather_snow">雪</string>
+    <string name="weather_heavy_snow">大雪</string>
+    <string name="weather_snow_grains">霧雪</string>
+    <string name="weather_rain_showers">にわか雨</string>
+    <string name="weather_heavy_showers">激しいにわか雨</string>
+    <string name="weather_snow_showers">にわか雪</string>
+    <string name="weather_thunderstorm">雷雨</string>
+    <string name="weather_hailstorm">ひょう</string>
+    <!-- Search: the row that opens the settings. Keywords: comma-separated words that show it (matched from the start). -->
+    <string name="settings_row">Simple Launcher の設定</string>
+    <string name="settings_keywords">設定,環境設定,オプション,せってい,settings,preferences,options,simple launcher</string>
+    <!-- Suggesting apps to pause -->
+    <plurals name="suggest_opened_today">
+        <item quantity="other">今日は%1$sを%2$d回開きました。</item>
+    </plurals>
+    <string name="suggest_week">%1$s: 過去7日間で%2$s</string>
+    <string name="suggest_question">開く前に少しひと呼吸おきますか？</string>
+    <string name="suggest_add">ひと呼吸を追加</string>
+    <string name="suggest_not_now">今はしない</string>
+    <string name="suggest_added">%1$sを開く前にひと呼吸するようになりました</string>
+    <string name="suggest_declined">%1$sは2週間おすすめしません</string>
+    <!-- Weekly check-in -->
+    <string name="weekly_title">今週のふりかえり</string>
+    <string name="weekly_body">今週、時間を多く使ったアプリです。ひと呼吸を追加しますか？</string>
+    <plurals name="weekly_stat">
+        <item quantity="other">今週%1$s · %2$d回起動</item>
+    </plurals>
+    <string name="weekly_save">保存</string>
+    <string name="weekly_keep">このままにする</string>
+    <!-- Settings page -->
+    <string name="settings_back">戻る</string>
+    <string name="settings_section_home">ホーム画面</string>
+    <string name="settings_home_app">ホームアプリ</string>
+    <string name="settings_home_app_on">Simple Launcher をホームアプリに設定しています</string>
+    <string name="settings_home_app_off">タップして Simple Launcher をホームアプリに設定</string>
+    <string name="settings_favourite_none">なし</string>
+    <string name="settings_weather">天気</string>
+    <string name="settings_weather_sub">おおよその位置情報を使用します</string>
+    <string name="settings_screen_time">スクリーンタイム</string>
+    <string name="settings_screen_time_sub">ホーム画面に表示します</string>
+    <string name="settings_section_mindful">意識的な使い方</string>
+    <string name="settings_paused">ひと呼吸するアプリ</string>
+    <plurals name="settings_paused_count">
+        <item quantity="other">%d個のアプリで開く前にひと呼吸</item>
+    </plurals>
+    <string name="settings_paused_none">まだありません</string>
+    <string name="settings_suggest">ひと呼吸するアプリを提案</string>
+    <string name="settings_suggest_sub">よく開くアプリがあるとき</string>
+    <string name="settings_weekly">週ごとのふりかえり</string>
+    <string name="settings_weekly_sub">毎週日曜日に少しだけふりかえり</string>
+    <string name="settings_section_search">検索</string>
+    <string name="settings_web_search">ウェブ検索</string>
+    <string name="settings_section_language">言語</string>
+    <string name="settings_language">言語</string>
+    <string name="settings_language_system">システムのデフォルト</string>
+    <string name="settings_section_about">このアプリについて</string>
+    <string name="settings_intro">紹介をもう一度見る</string>
+    <string name="settings_version">バージョン %1$s</string>
+    <string name="settings_done">完了</string>
+</resources>

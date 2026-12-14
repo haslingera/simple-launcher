@@ -2,6 +2,17 @@
 
 A minimal Android home screen built to reduce screen time.
 
+- **Settings:** type “settings” in the search (or long-press the home screen) for Simple
+  Launcher's settings page: home app, favourite, weather and screen time on/off, paused apps,
+  pause suggestions, the weekly check-in, web search engine and language.
+- **Suggestions:** an app you open a lot (10+ times or 45+ minutes a day, on 3 of the last 7
+  days) gets a small card above the search bar: “Add a short pause before it opens?”. At most one
+  a day; “Not now” leaves that app alone for two weeks. Once a week (from Sunday) a check-in
+  shows the 3 apps with the most time that week, with a switch to pause each. Both can be turned
+  off in the settings.
+- **Languages:** English, German, Spanish, French, Italian, Portuguese (Brazil), Dutch, Polish,
+  Turkish, Japanese, Korean and Simplified Chinese; follows the phone, or pick one in the
+  settings (on Android 13+ also in the phone's per-app language setting).
 - **First run:** a short onboarding explains the idea and sets things up, one calm step at a
   time: make it your home app, screen time (usage access), weather (rough location), apps to
   pause, and one favourite. Every step can be skipped; steps already set up are skipped.
