@@ -1,6 +1,8 @@
 package dev.simplelauncher
 
 import android.content.Intent
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.EnterTransition
 import androidx.activity.BackEventCompat
 import androidx.activity.compose.PredictiveBackHandler
 import androidx.compose.animation.ExitTransition
@@ -210,27 +212,94 @@ fun SettingsPage(
             // The home screen underneath gets no taps.
             .pointerInput(Unit) { detectTapGestures { } },
     ) {
+        // The main page stays underneath a subpage, so a back swipe on the subpage reveals it.
+        val bar = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
+        Column(Modifier.fillMaxSize().nestedScroll(bar.nestedScrollConnection)) {
+            // No back button: the settings are a place of their own; back (or home) leaves.
+            LargeFlexibleTopAppBar(
+                title = { Text(stringResource(R.string.settings_title)) },
+                actions = {
+                    Image(
+                        painterResource(R.drawable.ic_launcher_flower), null,
+                        Modifier.padding(end = 12.dp).size(40.dp).clip(CircleShape),
+                    )
+                },
+                windowInsets = WindowInsets.statusBarsIgnoringVisibility,
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = colors.surfaceContainer,
+                    scrolledContainerColor = colors.surfaceContainer,
+                ),
+                scrollBehavior = bar,
+            )
+            Column(
+                Modifier
+                    .fillMaxSize()
+                    .verticalScroll(scroll)
+                    .navigationBarsPadding()
+                    .imePadding()
+                    .padding(bottom = 32.dp),
+            ) {
+                Search(query, { query = it }, stringResource(R.string.settings_search))
+                Spacer(Modifier.height(8.dp))
+                val q = query.trim()
+                val shown = sections.map { (title, entries) ->
+                    title to if (q.isEmpty()) entries else entries.filter { it.matches(q) }
+                }.filter { it.second.isNotEmpty() }
+                if (shown.isEmpty()) {
+                    Text(
+                        stringResource(R.string.settings_no_results),
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = colors.onSurfaceVariant,
+                        modifier = Modifier.fillMaxWidth().padding(32.dp),
+                        textAlign = TextAlign.Center,
+                    )
+                }
+                for ((title, entries) in shown) {
+                    Text(
+                        title,
+                        style = MaterialTheme.typography.titleSmall,
+                        color = colors.primary,
+                        modifier = Modifier.padding(start = 32.dp, top = 16.dp, bottom = 8.dp),
+                    )
+                    Column(
+                        Modifier.padding(horizontal = 16.dp),
+                        verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap),
+                    ) {
+                        entries.forEachIndexed { i, e -> EntryRow(e, i, entries.size) }
+                    }
+                }
+            }
+        }
+        // A light scrim over the main page while a subpage covers it; it lifts as you swipe back.
+        val subShown by animateFloatAsState(if (sub != null) 1f else 0f, label = "scrim")
+        if (subShown > 0f) Box(
+            Modifier
+                .fillMaxSize()
+                .graphicsLayer { alpha = subShown * (1f - subBack.progress.value) }
+                .background(Color.Black.copy(alpha = 0.32f)),
+        )
         AnimatedContent(
             targetState = sub,
             transitionSpec = {
-                val inward = targetState != null
-                if (!inward && subBackCommitted) {
+                if (targetState != null) {
+                    (slideInHorizontally { w -> w / 4 } + fadeIn()) togetherWith ExitTransition.None
+                } else if (subBackCommitted) {
                     // The subpage already shrank and faded with the back swipe.
-                    fadeIn() togetherWith ExitTransition.None
+                    EnterTransition.None togetherWith ExitTransition.None
                 } else {
-                    (slideInHorizontally { w -> if (inward) w / 4 else -w / 4 } + fadeIn()) togetherWith
-                        (slideOutHorizontally { w -> if (inward) -w / 4 else w / 4 } + fadeOut())
+                    EnterTransition.None togetherWith (slideOutHorizontally { w -> w / 4 } + fadeOut())
                 }
             },
-            label = "settings page",
+            label = "settings subpage",
         ) { page ->
             LaunchedEffect(page) { if (page == null) { subBackCommitted = false; subBack.reset() } }
-            Box(
+            if (page != null) Box(
                 Modifier
                     .fillMaxSize()
-                    .background(if (page != null) colors.surfaceDim else Color.Transparent)
-                    .then(if (page != null) Modifier.predictiveBackTransform(subBack) else Modifier)
-                    .background(colors.surfaceContainer),
+                    .predictiveBackTransform(subBack)
+                    .background(colors.surfaceContainer)
+                    // The main page underneath gets no taps.
+                    .pointerInput(Unit) { detectTapGestures { } },
             ) {
             when (page) {
                 "favourite" -> AppPickerPage(
@@ -259,65 +328,6 @@ fun SettingsPage(
                         onToggle = { app -> app?.let { vm.setPaused(it, it.component.packageName !in paused) } },
                         onBack = { sub = null },
                     )
-                }
-                else -> {
-                    val bar = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
-                    Column(Modifier.fillMaxSize().nestedScroll(bar.nestedScrollConnection)) {
-                        // No back button: the settings are a place of their own; back (or home) leaves.
-                        LargeFlexibleTopAppBar(
-                            title = { Text(stringResource(R.string.settings_title)) },
-                            actions = {
-                                Image(
-                                    painterResource(R.drawable.ic_launcher_flower), null,
-                                    Modifier.padding(end = 12.dp).size(40.dp).clip(CircleShape),
-                                )
-                            },
-                            windowInsets = WindowInsets.statusBarsIgnoringVisibility,
-                            colors = TopAppBarDefaults.topAppBarColors(
-                                containerColor = colors.surfaceContainer,
-                                scrolledContainerColor = colors.surfaceContainer,
-                            ),
-                            scrollBehavior = bar,
-                        )
-                        Column(
-                            Modifier
-                                .fillMaxSize()
-                                .verticalScroll(scroll)
-                                .navigationBarsPadding()
-                                .imePadding()
-                                .padding(bottom = 32.dp),
-                        ) {
-                            Search(query, { query = it }, stringResource(R.string.settings_search))
-                            Spacer(Modifier.height(8.dp))
-                            val q = query.trim()
-                            val shown = sections.map { (title, entries) ->
-                                title to if (q.isEmpty()) entries else entries.filter { it.matches(q) }
-                            }.filter { it.second.isNotEmpty() }
-                            if (shown.isEmpty()) {
-                                Text(
-                                    stringResource(R.string.settings_no_results),
-                                    style = MaterialTheme.typography.bodyLarge,
-                                    color = colors.onSurfaceVariant,
-                                    modifier = Modifier.fillMaxWidth().padding(32.dp),
-                                    textAlign = TextAlign.Center,
-                                )
-                            }
-                            for ((title, entries) in shown) {
-                                Text(
-                                    title,
-                                    style = MaterialTheme.typography.titleSmall,
-                                    color = colors.primary,
-                                    modifier = Modifier.padding(start = 32.dp, top = 16.dp, bottom = 8.dp),
-                                )
-                                Column(
-                                    Modifier.padding(horizontal = 16.dp),
-                                    verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap),
-                                ) {
-                                    entries.forEachIndexed { i, e -> EntryRow(e, i, entries.size) }
-                                }
-                            }
-                        }
-                    }
                 }
             }
             }

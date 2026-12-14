@@ -1,6 +1,16 @@
 package dev.simplelauncher
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialShapes
+import androidx.compose.material3.toShape
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
@@ -160,7 +170,7 @@ fun Onboarding(
 
     Surface(color = c.bg, contentColor = c.fg, modifier = Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize().systemBarsPadding().padding(top = 24.dp, bottom = 24.dp)) {
-            Dots(stepIndex, Step.entries.size, c)
+            StepProgress(stepIndex, Step.entries.size, c)
             AnimatedContent(
                 targetState = step,
                 transitionSpec = {
@@ -226,6 +236,8 @@ fun Onboarding(
                 else -> stringResource(R.string.ob_not_now)
             }
             Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                // Material 3 Expressive buttons: medium size, with the shape morphing when pressed.
+                val buttonHeight = ButtonDefaults.MediumContainerHeight
                 Button(
                     onClick = {
                         when (step) {
@@ -236,10 +248,14 @@ fun Onboarding(
                         }
                         next()
                     },
+                    shapes = ButtonDefaults.shapesFor(buttonHeight),
                     colors = ButtonDefaults.buttonColors(containerColor = c.fg, contentColor = c.bg),
-                    modifier = Modifier.fillMaxWidth().height(56.dp),
-                ) { Text(primary, style = MaterialTheme.typography.titleMedium) }
+                    contentPadding = ButtonDefaults.contentPaddingFor(buttonHeight),
+                    modifier = Modifier.fillMaxWidth().heightIn(min = buttonHeight),
+                ) { Text(primary, style = ButtonDefaults.textStyleFor(buttonHeight)) }
+                Spacer(Modifier.height(4.dp))
                 TextButton(
+                    shapes = ButtonDefaults.shapes(),
                     onClick = {
                         // "Not now" on a choice step undoes what was picked there.
                         when (step) {
@@ -278,17 +294,20 @@ private fun Step.body() = when (this) {
     Step.Done -> R.string.ob_done_body
 }
 
+/** Where you are in the introduction: Material's linear progress indicator, moving step by step. */
 @Composable
-private fun Dots(current: Int, count: Int, c: Palette) {
-    Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.Center) {
-        repeat(count) { i ->
-            val w by animateDpAsState(if (i == current) 24.dp else 6.dp, tween(300), label = "dot")
-            Box(
-                Modifier.padding(horizontal = 4.dp).width(w).height(6.dp)
-                    .background(if (i <= current) c.fg else c.fg.copy(alpha = 0.15f), CircleShape)
-            )
-        }
-    }
+private fun StepProgress(current: Int, count: Int, c: Palette) {
+    val progress by animateFloatAsState(
+        (current + 1f) / count,
+        MaterialTheme.motionScheme.defaultSpatialSpec(),
+        label = "progress",
+    )
+    LinearProgressIndicator(
+        progress = { progress },
+        color = c.fg,
+        trackColor = c.fg.copy(alpha = 0.12f),
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 32.dp, vertical = 8.dp),
+    )
 }
 
 /** The pause flower from the app icon, slowly breathing. */
@@ -307,9 +326,11 @@ private fun BreathingFlower(c: Palette) {
     }
 }
 
+/** An icon on one of Material 3 Expressive's shapes (the 9-sided "cookie"). */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun IconDisc(icon: Int, c: Palette) {
-    Box(Modifier.size(160.dp).background(c.soft, CircleShape), contentAlignment = Alignment.Center) {
+    Box(Modifier.size(160.dp).background(c.soft, MaterialShapes.Cookie9Sided.toShape()), contentAlignment = Alignment.Center) {
         Icon(painterResource(icon), null, Modifier.size(80.dp), tint = c.fg)
     }
 }
@@ -320,8 +341,13 @@ private fun WeatherPreview(weather: Weather?, c: Palette) {
         IconDisc(R.drawable.ic_w_partly_day, c)
         return
     }
+    Card(
+        shape = RoundedCornerShape(24.dp),
+        colors = CardDefaults.cardColors(containerColor = c.soft, contentColor = c.fg),
+        modifier = Modifier.width(200.dp),
+    ) {
     Column(
-        Modifier.width(200.dp).background(c.soft, RoundedCornerShape(24.dp)).padding(horizontal = 20.dp, vertical = 16.dp),
+        Modifier.padding(horizontal = 20.dp, vertical = 16.dp),
         verticalArrangement = Arrangement.spacedBy(2.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -329,6 +355,7 @@ private fun WeatherPreview(weather: Weather?, c: Palette) {
             Icon(painterResource(weatherIcon(weather)), null, Modifier.size(28.dp), tint = c.fg)
         }
         Text(weatherText(weather.code, weather.isDay)?.let { stringResource(it) }.orEmpty(), color = c.muted, style = MaterialTheme.typography.bodyMedium)
+    }
     }
 }
 
@@ -342,16 +369,22 @@ private fun Chips(apps: List<AppEntry>, selected: (AppEntry) -> Boolean, c: Pale
     ) {
         apps.forEach { app ->
             val on = selected(app)
-            Surface(
+            FilterChip(
+                selected = on,
                 onClick = { onToggle(app) },
-                shape = CircleShape,
-                color = if (on) c.fg else c.bg,
-                contentColor = if (on) c.bg else c.fg,
-                border = if (on) null else BorderStroke(1.dp, c.line),
-            ) {
-                Text(app.label, style = MaterialTheme.typography.titleSmall, maxLines = 1,
-                    modifier = Modifier.padding(horizontal = 18.dp, vertical = 10.dp))
-            }
+                label = { Text(app.label, maxLines = 1) },
+                leadingIcon = if (on) {
+                    { Icon(painterResource(R.drawable.ic_check), null, Modifier.size(FilterChipDefaults.IconSize)) }
+                } else null,
+                colors = FilterChipDefaults.filterChipColors(
+                    containerColor = c.bg,
+                    labelColor = c.fg,
+                    selectedContainerColor = c.fg,
+                    selectedLabelColor = c.bg,
+                    selectedLeadingIconColor = c.bg,
+                ),
+                border = FilterChipDefaults.filterChipBorder(enabled = true, selected = on, borderColor = c.line),
+            )
         }
     }
 }
