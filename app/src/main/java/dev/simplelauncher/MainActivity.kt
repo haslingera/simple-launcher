@@ -5,9 +5,7 @@ import android.annotation.SuppressLint
 import android.app.WallpaperColors
 import android.app.WallpaperManager
 import android.app.role.RoleManager
-import android.app.ActivityOptions
 import android.content.Intent
-import android.window.SplashScreen
 import android.content.res.Configuration
 import android.graphics.Color
 import android.os.Build
@@ -98,23 +96,9 @@ class MainActivity : ComponentActivity() {
                     onBackdropProgress = ::onSearchProgress,
                     onRequestLocation = ::requestLocation,
                     onExpandNotifications = ::expandNotifications,
-                    onOpenSettings = {
-                        // Its own task, like any app's settings: back from it is then Android's
-                        // "back to home" animation, which it doesn't play inside the home task.
-                        // Opened from the home app, Android shows its icon splash screen first and
-                        // wipes it away top-down over the page: the flicker. Its plain colour splash
-                        // (Android 13+) is just removed once the page is drawn.
-                        val options = if (Build.VERSION.SDK_INT >= 33) {
-                            ActivityOptions.makeBasic()
-                                .setSplashScreenStyle(SplashScreen.SPLASH_SCREEN_STYLE_SOLID_COLOR)
-                                .toBundle()
-                        } else null
-                        startActivity(
-                            Intent(this, SettingsActivity::class.java)
-                                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK),
-                            options,
-                        )
-                    },
+                    // Inside the launcher's own task: a new task would get Android's splash
+                    // screen, which flickered as it was removed.
+                    onOpenSettings = { startActivity(Intent(this, SettingsActivity::class.java)) },
                 )
             }
         }
