@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.text.input.clearText
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.material3.LargeFlexibleTopAppBar
+import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SearchBar
 import androidx.compose.material3.SearchBarDefaults
 import androidx.compose.material3.SegmentedListItem
@@ -97,8 +98,9 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
 /**
- * Simple Launcher's settings: a full page over the home screen, opened by typing "settings" in
- * the search or long-pressing the home screen.
+ * Simple Launcher's settings ([SettingsActivity]), opened by typing "settings" in the search or
+ * long-pressing the home screen. Its own screen, so Android draws the open, close and
+ * predictive back animations, exactly as for its own settings.
  */
 @Composable
 fun SettingsPage(
@@ -108,12 +110,12 @@ fun SettingsPage(
     onRequestLocation: () -> Unit,
     language: String,
     onLanguage: (String) -> Unit,
-    onBack: () -> Unit,
+    /** Opens an app list: "favourite" or "paused". */
+    onOpenApps: (String) -> Unit,
+    onShowIntro: () -> Unit,
 ) {
     val context = LocalContext.current
     val colors = MaterialTheme.colorScheme
-    // Predictive back: the page shrinks and follows the swipe, and only goes when it's let go.
-    val closeBack = predictiveBack(enabled = true, onBack = onBack)
 
     // Things that change outside the app (home app, usage access, location) are re-read on resume.
     var resumed by remember { mutableIntStateOf(0) }
@@ -137,13 +139,7 @@ fun SettingsPage(
     val weekly by vm.weeklyCheckIn.collectAsStateWithLifecycle()
 
     var dialog by remember { mutableStateOf<String?>(null) }
-    // A subpage over the settings: "favourite" or "paused" (pick apps from a searchable list).
-    var sub by rememberSaveable { mutableStateOf<String?>(null) }
     var query by rememberSaveable { mutableStateOf("") }
-    val scroll = rememberScrollState()
-    // Back from a subpage: it shrinks away over the settings (composed later, so it wins).
-    var subBackCommitted by remember { mutableStateOf(false) }
-    val subBack = predictiveBack(enabled = sub != null) { subBackCommitted = true; sub = null }
     val version = remember {
         runCatching { context.packageManager.getPackageInfo(context.packageName, 0).versionName }.getOrNull().orEmpty()
     }
@@ -156,7 +152,7 @@ fun SettingsPage(
             if (!home) Entry(R.drawable.ic_home, stringResource(R.string.settings_home_app),
                 stringResource(R.string.settings_home_app_off), onClick = onSetHome) else null,
             Entry(R.drawable.ic_star, stringResource(R.string.favourite_title),
-                favourite?.label ?: stringResource(R.string.settings_favourite_none), onClick = { query = ""; sub = "favourite" }),
+                favourite?.label ?: stringResource(R.string.settings_favourite_none), onClick = { onOpenApps("favourite") }),
             Entry(R.drawable.ic_s_weather, stringResource(R.string.settings_weather), stringResource(R.string.settings_weather_sub),
                 checked = showWeather, onClick = {
                     vm.setShowWeather(!showWeather)
@@ -171,7 +167,7 @@ fun SettingsPage(
         stringResource(R.string.settings_section_mindful) to listOfNotNull(
             Entry(R.drawable.ic_s_paused, stringResource(R.string.settings_paused),
                 if (pausedCount > 0) pluralStringResource(R.plurals.settings_paused_count, pausedCount, pausedCount)
-                else stringResource(R.string.settings_paused_none), onClick = { query = ""; sub = "paused" }),
+                else stringResource(R.string.settings_paused_none), onClick = { onOpenApps("paused") }),
             Entry(R.drawable.ic_s_suggest, stringResource(R.string.settings_suggest), stringResource(R.string.settings_suggest_sub),
                 checked = suggest, onClick = {
                     vm.setSuggestPauses(!suggest)
@@ -199,141 +195,67 @@ fun SettingsPage(
         ),
         stringResource(R.string.settings_section_about) to listOf(
             Entry(R.drawable.ic_s_replay, stringResource(R.string.settings_intro), null, onClick = {
-                onBack()
-                vm.restartOnboarding()
+                onShowIntro()
             }),
             Entry(R.drawable.ic_s_info, stringResource(R.string.settings_version, version), null, onClick = null),
         ),
     )
 
-    Box(
-        Modifier
-            .fillMaxSize()
-            .predictiveBackTransform(closeBack)
-            .background(colors.surfaceContainer)
-            // The home screen underneath gets no taps.
-            .pointerInput(Unit) { detectTapGestures { } },
-    ) {
-        // The main page stays underneath a subpage, so a back swipe on the subpage reveals it.
-        val bar = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
-        Column(Modifier.fillMaxSize().nestedScroll(bar.nestedScrollConnection)) {
-            // No back button: the settings are a place of their own; back (or home) leaves.
+    val bar = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
+    Scaffold(
+        modifier = Modifier.nestedScroll(bar.nestedScrollConnection),
+        // Material 3 Expressive's segmented lists sit on the surface-container colour.
+        containerColor = colors.surfaceContainer,
+        topBar = {
+            // No back button: the settings are a screen of their own; back (or home) leaves.
             LargeFlexibleTopAppBar(
                 title = { Text(stringResource(R.string.settings_title)) },
-                actions = {
-                    Image(
-                        painterResource(R.drawable.ic_launcher_flower), null,
-                        Modifier.padding(end = 12.dp).size(40.dp).clip(CircleShape),
-                    )
-                },
-                windowInsets = SafeTop,
                 colors = TopAppBarDefaults.topAppBarColors(
                     containerColor = colors.surfaceContainer,
                     scrolledContainerColor = colors.surfaceContainer,
                 ),
                 scrollBehavior = bar,
             )
-            Column(
-                Modifier
-                    .fillMaxSize()
-                    .verticalScroll(scroll)
-                    .navigationBarsPadding()
-                    .imePadding()
-                    .padding(bottom = 32.dp),
-            ) {
+        },
+    ) { padding ->
+        val q = query.trim()
+        val shown = sections.map { (title, entries) ->
+            title to if (q.isEmpty()) entries else entries.filter { it.matches(q) }
+        }.filter { it.second.isNotEmpty() }
+        LazyColumn(
+            Modifier.fillMaxSize().imePadding(),
+            contentPadding = PaddingValues(
+                top = padding.calculateTopPadding(),
+                bottom = padding.calculateBottomPadding() + 32.dp,
+            ),
+        ) {
+            item(key = "search") {
                 Search(query, { query = it }, stringResource(R.string.settings_search))
                 Spacer(Modifier.height(8.dp))
-                val q = query.trim()
-                val shown = sections.map { (title, entries) ->
-                    title to if (q.isEmpty()) entries else entries.filter { it.matches(q) }
-                }.filter { it.second.isNotEmpty() }
-                if (shown.isEmpty()) {
-                    Text(
-                        stringResource(R.string.settings_no_results),
-                        style = MaterialTheme.typography.bodyLarge,
-                        color = colors.onSurfaceVariant,
-                        modifier = Modifier.fillMaxWidth().padding(32.dp),
-                        textAlign = TextAlign.Center,
-                    )
-                }
-                for ((title, entries) in shown) {
+            }
+            if (shown.isEmpty()) item(key = "none") {
+                Text(
+                    stringResource(R.string.settings_no_results),
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = colors.onSurfaceVariant,
+                    modifier = Modifier.fillMaxWidth().padding(32.dp),
+                    textAlign = TextAlign.Center,
+                )
+            }
+            for ((title, entries) in shown) {
+                item(key = title) {
                     Text(
                         title,
                         style = MaterialTheme.typography.titleSmall,
                         color = colors.primary,
                         modifier = Modifier.padding(start = 32.dp, top = 16.dp, bottom = 8.dp),
                     )
-                    Column(
-                        Modifier.padding(horizontal = 16.dp),
-                        verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap),
-                    ) {
-                        entries.forEachIndexed { i, e -> EntryRow(e, i, entries.size) }
+                }
+                itemsIndexed(entries, key = { _, e -> title + e.icon }) { i, e ->
+                    Box(Modifier.padding(horizontal = 16.dp, vertical = ListItemDefaults.SegmentedGap / 2)) {
+                        EntryRow(e, i, entries.size)
                     }
                 }
-            }
-        }
-        // A light scrim over the main page while a subpage covers it; it lifts as you swipe back.
-        val subShown by animateFloatAsState(if (sub != null) 1f else 0f, label = "scrim")
-        if (subShown > 0f) Box(
-            Modifier
-                .fillMaxSize()
-                .graphicsLayer { alpha = subShown * (1f - subBack.progress.value) }
-                .background(Color.Black.copy(alpha = 0.32f)),
-        )
-        AnimatedContent(
-            targetState = sub,
-            transitionSpec = {
-                // Opaque pages slide in and out whole: fading them let the page underneath show
-                // through mid-way.
-                if (targetState != null) {
-                    slideInHorizontally(tween(350, easing = FastOutSlowInEasing)) { w -> w } togetherWith ExitTransition.None
-                } else if (subBackCommitted) {
-                    // The subpage already slid away with the back swipe.
-                    EnterTransition.None togetherWith ExitTransition.None
-                } else {
-                    EnterTransition.None togetherWith slideOutHorizontally(tween(250, easing = FastOutLinearInEasing)) { w -> w }
-                }
-            },
-            label = "settings subpage",
-        ) { page ->
-            LaunchedEffect(page) { if (page == null) { subBackCommitted = false; subBack.reset() } }
-            if (page != null) Box(
-                Modifier
-                    .fillMaxSize()
-                    .predictiveBackTransform(subBack)
-                    .background(colors.surfaceContainer)
-                    // The main page underneath gets no taps.
-                    .pointerInput(Unit) { detectTapGestures { } },
-            ) {
-            when (page) {
-                "favourite" -> AppPickerPage(
-                    title = stringResource(R.string.favourite_title),
-                    // The current favourite first, like the paused ones.
-                    apps = remember(apps) { apps.sortedByDescending { it.key == favourite?.key } },
-                    cachedIcon = vm::cachedIcon,
-                    loadIcon = vm::icon,
-                    noneLabel = stringResource(R.string.settings_favourite_none),
-                    selected = { it.key == favourite?.key },
-                    multi = false,
-                    onToggle = { app -> vm.setFavourite(app); sub = null },
-                    onBack = { sub = null },
-                )
-                "paused" -> {
-                    // Paused ones first (as they were on opening, so rows don't jump), then by name.
-                    val ordered = remember(apps) { apps.sortedByDescending { it.component.packageName in paused } }
-                    AppPickerPage(
-                        title = stringResource(R.string.settings_paused),
-                        apps = ordered,
-                        cachedIcon = vm::cachedIcon,
-                        loadIcon = vm::icon,
-                        noneLabel = null,
-                        selected = { it.component.packageName in paused },
-                        multi = true,
-                        onToggle = { app -> app?.let { vm.setPaused(it, it.component.packageName !in paused) } },
-                        onBack = { sub = null },
-                    )
-                }
-            }
             }
         }
     }
@@ -374,7 +296,7 @@ private class Entry(
 private fun EntryRow(e: Entry, index: Int, count: Int) {
     val colors = MaterialTheme.colorScheme
     val shapes = ListItemDefaults.segmentedShapes(index, count)
-    val leading: @Composable () -> Unit = { Icon(painterResource(e.icon), null, tint = colors.onSurfaceVariant) }
+    val leading: @Composable () -> Unit = { Icon(painterResource(e.icon), null) }
     val supporting: (@Composable () -> Unit)? = e.subtitle?.takeIf { it.isNotEmpty() }?.let { { Text(it) } }
     when {
         e.checked != null -> SegmentedListItem(
@@ -424,7 +346,6 @@ private fun Search(query: String, onQuery: (String) -> Unit, placeholder: String
                 } else null,
             )
         },
-        colors = SearchBarDefaults.colors(containerColor = colors.surface),
         modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
     )
 }
@@ -448,28 +369,31 @@ private fun AppPickerPage(
     val q = query.trim()
     val shown = remember(apps, q) { if (q.isEmpty()) apps else apps.filter { it.label.contains(q, ignoreCase = true) } }
     val bar = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
-    Column(Modifier.fillMaxSize().nestedScroll(bar.nestedScrollConnection).imePadding()) {
-        LargeFlexibleTopAppBar(
-            title = { Text(title) },
-            navigationIcon = {
-                IconButton(onClick = onBack) {
-                    Icon(painterResource(R.drawable.ic_arrow_back), stringResource(R.string.settings_back))
-                }
-            },
-            windowInsets = SafeTop,
-            colors = TopAppBarDefaults.topAppBarColors(
-                containerColor = colors.surfaceContainer,
-                scrolledContainerColor = colors.surfaceContainer,
-            ),
-            scrollBehavior = bar,
-        )
+    Scaffold(
+        modifier = Modifier.nestedScroll(bar.nestedScrollConnection),
+        containerColor = colors.surfaceContainer,
+        topBar = {
+            LargeFlexibleTopAppBar(
+                title = { Text(title) },
+                navigationIcon = {
+                    IconButton(onClick = onBack) {
+                        Icon(painterResource(R.drawable.ic_arrow_back), stringResource(R.string.settings_back))
+                    }
+                },
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = colors.surfaceContainer,
+                    scrolledContainerColor = colors.surfaceContainer,
+                ),
+                scrollBehavior = bar,
+            )
+        },
+    ) { padding ->
+    Column(Modifier.fillMaxSize().padding(top = padding.calculateTopPadding()).imePadding()) {
         Search(query, { query = it }, stringResource(R.string.settings_search_apps))
         LazyColumn(
             Modifier.fillMaxSize().padding(horizontal = 16.dp),
             verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap),
-            contentPadding = WindowInsets.navigationBars.asPaddingValues().let {
-                PaddingValues(top = 16.dp, bottom = it.calculateBottomPadding() + 32.dp)
-            },
+            contentPadding = PaddingValues(top = 16.dp, bottom = padding.calculateBottomPadding() + 32.dp),
         ) {
             if (noneLabel != null && q.isEmpty()) {
                 item(key = "none") {
@@ -495,6 +419,7 @@ private fun AppPickerPage(
                 }
             }
         }
+    }
     }
 }
 
@@ -525,3 +450,39 @@ private fun languageName(tag: String): String =
     if (tag.isEmpty()) stringResource(R.string.settings_language_system)
     else Language.options.firstOrNull { it.first == tag }?.second ?: tag
 
+
+/** The app lists of the settings ([AppPickerActivity]): "favourite" (pick one) or "paused" (switch several). */
+@Composable
+fun AppPickerScreen(vm: LauncherViewModel, mode: String, onBack: () -> Unit) {
+    val apps by vm.allApps.collectAsStateWithLifecycle()
+    val paused by vm.pausedApps.collectAsStateWithLifecycle()
+    val favourite by vm.favourite.collectAsStateWithLifecycle()
+    Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surfaceContainer)) {
+        if (mode == "favourite") AppPickerPage(
+            title = stringResource(R.string.favourite_title),
+            // The current favourite first, like the paused ones.
+            apps = remember(apps) { apps.sortedByDescending { it.key == favourite?.key } },
+            cachedIcon = vm::cachedIcon,
+            loadIcon = vm::icon,
+            noneLabel = stringResource(R.string.settings_favourite_none),
+            selected = { it.key == favourite?.key },
+            multi = false,
+            onToggle = { app -> vm.setFavourite(app); onBack() },
+            onBack = onBack,
+        ) else {
+            // Paused ones first (as they were on opening, so rows don't jump), then by name.
+            val ordered = remember(apps) { apps.sortedByDescending { it.component.packageName in paused } }
+            AppPickerPage(
+                title = stringResource(R.string.settings_paused),
+                apps = ordered,
+                cachedIcon = vm::cachedIcon,
+                loadIcon = vm::icon,
+                noneLabel = null,
+                selected = { it.component.packageName in paused },
+                multi = true,
+                onToggle = { app -> app?.let { vm.setPaused(it, it.component.packageName !in paused) } },
+                onBack = onBack,
+            )
+        }
+    }
+}

@@ -263,6 +263,18 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** Re-reads the cached weather, e.g. after the language changed (its labels are localised). */
+    /** Reads the settings again: the settings screens have their own copy of this model. */
+    fun reloadSettings() {
+        _showWeather.value = pausePrefs.getBoolean("show_weather", true)
+        _showScreenTime.value = pausePrefs.getBoolean("show_screen_time", true)
+        _suggestPauses.value = pausePrefs.getBoolean("suggest_pauses", true)
+        _weeklyCheckIn.value = pausePrefs.getBoolean("weekly_check_in", true)
+        _pausedApps.value = pausePrefs.getStringSet("paused_apps", null)?.toSet() ?: emptySet()
+        _favouriteKey.value = pausePrefs.getString("favourite_app", null)
+        _onboarded.value = pausePrefs.getBoolean("onboarded", false)
+        _engine.value = prefs.getString("search_engine", null)?.let { name -> SearchEngine.entries.firstOrNull { it.name == name } }
+    }
+
     fun reloadWeatherText() {
         weatherRepo.cached()?.let { _weather.value = it }
     }

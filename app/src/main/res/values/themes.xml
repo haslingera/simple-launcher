@@ -11,4 +11,6 @@
         <item name="android:navigationBarColor">@android:color/transparent</item>
         <item name="android:windowLightStatusBar">false</item>
     </style>
+    <!-- The settings screens: plain, opaque, with the system's own window animations. -->
+    <style name="Theme.SimpleLauncher.Settings" parent="android:Theme.Material.Light.NoActionBar" />
 </resources>

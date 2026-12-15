@@ -44,17 +44,11 @@ class MainActivity : ComponentActivity() {
     private val homeSignal = mutableIntStateOf(0)
     private var started = false
 
-    /** Simple Launcher's settings page, over the home screen. */
-    private val settingsOpen = mutableStateOf(false)
-    private val language = mutableStateOf("")
+    /** The language this screen was made in: if the settings changed it, the screen is redone. */
+    private var language = ""
 
     override fun attachBaseContext(newBase: android.content.Context) {
         super.attachBaseContext(Language.wrap(newBase))
-    }
-
-    override fun onSaveInstanceState(outState: Bundle) {
-        super.onSaveInstanceState(outState)
-        outState.putBoolean("settings", settingsOpen.value)
     }
 
     private var lastProgress = 0f
@@ -77,9 +71,8 @@ class MainActivity : ComponentActivity() {
             navigationBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
         )
         super.onCreate(savedInstanceState)
-        // Restarted for a new language: keep the settings page open, and redo the weather's words.
-        settingsOpen.value = savedInstanceState?.getBoolean("settings") ?: false
-        language.value = Language.current(this)
+        // Restarted for a new language: redo the weather's words.
+        language = Language.current(this)
         vm.reloadWeatherText()
 
         setContent {
@@ -103,47 +96,17 @@ class MainActivity : ComponentActivity() {
                     onBackdropProgress = ::onSearchProgress,
                     onRequestLocation = ::requestLocation,
                     onExpandNotifications = ::expandNotifications,
-                    onOpenSettings = { settingsOpen.value = true },
+                    onOpenSettings = { startActivity(Intent(this, SettingsActivity::class.java)) },
                 )
-                if (settingsOpen.value) {
-                    SettingsPage(
-                        vm = vm,
-                        isHome = ::isDefaultHome,
-                        onSetHome = { askToBecomeHome() },
-                        onRequestLocation = ::requestLocation,
-                        language = language.value,
-                        onLanguage = { Language.set(this, it) },
-                        onBack = { settingsOpen.value = false },
-                    )
-                }
             }
         }
 
         watchWallpaper()
     }
 
-    private fun isDefaultHome(): Boolean {
-        val home = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
-        return packageManager.resolveActivity(home, 0)?.activityInfo?.packageName == packageName
-    }
+    private fun isDefaultHome(): Boolean = HomeApp.isDefault(this)
 
-    /**
-     * Asks the user to make this their default home app, if it isn't already.
-     * Returns true if a prompt was shown.
-     */
-    private fun askToBecomeHome(): Boolean {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            val roles = getSystemService(RoleManager::class.java) ?: return false
-            if (!roles.isRoleAvailable(RoleManager.ROLE_HOME) || roles.isRoleHeld(RoleManager.ROLE_HOME)) return false
-            homeRole.launch(roles.createRequestRoleIntent(RoleManager.ROLE_HOME))
-            return true
-        }
-        val home = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
-        val current = packageManager.resolveActivity(home, 0)?.activityInfo?.packageName
-        if (current == packageName) return false
-        homeRole.launch(Intent(Settings.ACTION_HOME_SETTINGS))
-        return true
-    }
+    private fun askToBecomeHome(): Boolean = HomeApp.request(this, homeRole)
 
     private fun watchWallpaper() {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O_MR1) return
@@ -224,6 +187,13 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        // Back from the settings: a new language redoes the screen (Android 13+ does that itself),
+        // and changed settings are read again.
+        if (Language.current(this) != language) {
+            recreate()
+            return
+        }
+        vm.reloadSettings()
         hideStatusBar()
         vm.refreshWeather()
         vm.refreshScreenTime()
@@ -248,7 +218,6 @@ class MainActivity : ComponentActivity() {
         // same animation as back, instead of snapping everything at once (which overlapped
         // with the keyboard and the system's own gesture animation). Not on screen: reset.
         if (started) homeSignal.intValue++ else resetSignal.intValue++
-        settingsOpen.value = false
     }
 
     /** The search's opaque background fades in with [progress] (0 = home, 1 = open). */

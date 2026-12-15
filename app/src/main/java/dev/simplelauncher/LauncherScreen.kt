@@ -41,6 +41,11 @@ import androidx.compose.ui.platform.LocalView
 import kotlin.math.abs
 import kotlin.math.exp
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.ui.semantics.Role
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.tween
@@ -2347,17 +2352,17 @@ internal fun <T> OptionPicker(
         onDismissRequest = onDismiss,
         title = { Text(title) },
         text = {
-            Column {
+            Column(Modifier.selectableGroup().verticalScroll(rememberScrollState())) {
                 options.forEach { option ->
                     Row(
                         Modifier
                             .fillMaxWidth()
-                            .height(48.dp)
+                            .height(56.dp)
                             .clip(CircleShape)
-                            .clickable { onPick(option) },
+                            .selectable(selected = option == selected, onClick = { onPick(option) }, role = Role.RadioButton),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        RadioButton(selected = option == selected, onClick = { onPick(option) })
+                        RadioButton(selected = option == selected, onClick = null)
                         Spacer(Modifier.width(8.dp))
                         Text(label(option), style = MaterialTheme.typography.bodyLarge)
                     }
