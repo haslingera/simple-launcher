@@ -738,14 +738,17 @@ fun LauncherScreen(
             // Long-press the home screen for the settings (the web search engine).
             // Neither while the pause is up: it covers the screen, and its buttons need the
             // touches (see PauseScreen).
-            .pointerInput(searchOpen, pausing != null) {
+            // Restarted on every return (returnSignal): the long press that opened the settings
+            // can leave the detector waiting for a finger-up that never arrives once another
+            // window took over, and then no later long press was seen.
+            .pointerInput(searchOpen, pausing != null, returnSignal) {
                 if (searchOpen || pausing != null) return@pointerInput
                 detectTapGestures(onLongPress = {
                     view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
                     onOpenSettings()
                 })
             }
-            .pointerInput(searchOpen, pausing != null) {
+            .pointerInput(searchOpen, pausing != null, returnSignal) {
                 if (searchOpen || pausing != null) return@pointerInput
                 val armAt = ArmDistance.toPx()
                 val armDownAt = ShadeArmDistance.toPx()
