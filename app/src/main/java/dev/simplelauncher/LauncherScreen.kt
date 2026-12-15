@@ -1,5 +1,6 @@
 package dev.simplelauncher
 
+import kotlinx.coroutines.withTimeoutOrNull
 import androidx.compose.material3.Switch
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.ui.res.colorResource
@@ -408,6 +409,10 @@ fun LauncherScreen(
     }
 
     var rootHeight by remember { mutableFloatStateOf(0f) }
+
+    // Top of the cards (the home group): long presses below it belong to the cards and bar.
+
+    val homeTop = remember { floatArrayOf(Float.MAX_VALUE) }
     // The keyboard's height, remembered from its last appearance, so the screen-time block can
     // head for its final spot before the keyboard has finished (or even started) sliding in.
     val imeTargetBottom = WindowInsets.imeAnimationTarget.getBottom(density)
@@ -741,12 +746,30 @@ fun LauncherScreen(
             // Restarted on every return (returnSignal): the long press that opened the settings
             // can leave the detector waiting for a finger-up that never arrives once another
             // window took over, and then no later long press was seen.
+            //
+            // Watched before anything under the finger gets the touch (Initial pass) and without
+            // taking it, so nothing laid out over the empty screen can swallow it. Only above
+            // the cards and the bar: those have their own taps and long presses.
             .pointerInput(searchOpen, pausing != null, returnSignal) {
                 if (searchOpen || pausing != null) return@pointerInput
-                detectTapGestures(onLongPress = {
-                    view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
-                    onOpenSettings()
-                })
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                    if (down.position.y >= homeTop[0]) return@awaitEachGesture
+                    val held = withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) {
+                        while (true) {
+                            val event = awaitPointerEvent(PointerEventPass.Initial)
+                            val change = event.changes.firstOrNull { it.id == down.id } ?: return@withTimeoutOrNull false
+                            if (!change.pressed || event.changes.size > 1 ||
+                                (change.position - down.position).getDistance() > viewConfiguration.touchSlop
+                            ) return@withTimeoutOrNull false
+                        }
+                        @Suppress("UNREACHABLE_CODE") false
+                    } ?: true
+                    if (held) {
+                        view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+                        onOpenSettings()
+                    }
+                }
             }
             .pointerInput(searchOpen, pausing != null, returnSignal) {
                 if (searchOpen || pausing != null) return@pointerInput
@@ -998,6 +1021,7 @@ fun LauncherScreen(
             onWeather = { if (weather != null) forecastOpen = true else onRequestLocation() },
             onScreenTime = vm::openScreenTime,
             modifier = Modifier
+                .onGloballyPositioned { homeTop[0] = it.positionInRoot().y }
                 .align(Alignment.BottomCenter)
                 .navigationBarsPadding()
                 .padding(start = homeInset, end = homeInset, bottom = BarBlock)
