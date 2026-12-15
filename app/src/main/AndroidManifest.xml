@@ -40,12 +40,16 @@
         <!-- The settings: ordinary screens, so Android animates them like its own settings. -->
         <activity
             android:name=".SettingsActivity"
+            android:taskAffinity="dev.simplelauncher.settings"
+            android:excludeFromRecents="true"
             android:exported="false"
             android:screenOrientation="portrait"
             android:theme="@style/Theme.SimpleLauncher.Settings"
             android:windowSoftInputMode="adjustResize" />
         <activity
             android:name=".AppPickerActivity"
+            android:taskAffinity="dev.simplelauncher.settings"
+            android:excludeFromRecents="true"
             android:exported="false"
             android:screenOrientation="portrait"
             android:theme="@style/Theme.SimpleLauncher.Settings"

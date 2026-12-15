@@ -96,7 +96,11 @@ class MainActivity : ComponentActivity() {
                     onBackdropProgress = ::onSearchProgress,
                     onRequestLocation = ::requestLocation,
                     onExpandNotifications = ::expandNotifications,
-                    onOpenSettings = { startActivity(Intent(this, SettingsActivity::class.java)) },
+                    onOpenSettings = {
+                        // Its own task, like any app's settings: back from it is then Android's
+                        // "back to home" animation, which it doesn't play inside the home task.
+                        startActivity(Intent(this, SettingsActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                    },
                 )
             }
         }

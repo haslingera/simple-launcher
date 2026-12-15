@@ -1,8 +1,7 @@
 package dev.simplelauncher
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.animation.ExitTransition
-import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.material3.Card
@@ -14,7 +13,6 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.toShape
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateDpAsState
@@ -22,10 +20,10 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.keyframes
 import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
@@ -135,18 +133,8 @@ fun Onboarding(
     val paused by vm.pausedApps.collectAsState()
     var favKey by remember { mutableStateOf(vm.favouriteKey()) }
 
-    // Predictive back: the step shrinks with the swipe and the previous one shows behind it.
-    var backFrom by remember { mutableStateOf<Step?>(null) }
-    val back = predictiveBack(enabled = stepIndex > 0) {
-        backFrom = Step.entries[stepIndex]
-        stepIndex--
-    }
-    LaunchedEffect(stepIndex) {
-        if (backFrom != null) {
-            back.reset()
-            backFrom = null
-        }
-    }
+    // Back goes to the previous step, with the same fade as going forward.
+    BackHandler(enabled = stepIndex > 0) { stepIndex-- }
 
     // Distracting apps first (installed ones from the list, then the most-used), favourites
     // from the remaining most-used apps or familiar "good" ones.
@@ -224,30 +212,12 @@ fun Onboarding(
                 }
             }
             Box(Modifier.weight(1f)) {
-                // The step you'd go back to, underneath while swiping (dimmed less as you go).
-                if (stepIndex > 0 && backFrom == null && back.progress.value > 0f) {
-                    Page(Step.entries[stepIndex - 1])
-                    Box(
-                        Modifier.fillMaxSize()
-                            .background(Color.Black.copy(alpha = 0.08f * (1f - back.progress.value))),
-                    )
-                }
+                // Material "fade through": steps aren't spatially related, so no slide either way.
                 AnimatedContent(
                     targetState = step,
-                    transitionSpec = {
-                        if (backFrom != null) {
-                            // The swiped step already shrank away over this one.
-                            EnterTransition.None togetherWith ExitTransition.None
-                        } else {
-                            (fadeIn(tween(320, 80)) + slideInVertically(tween(420, easing = FastOutSlowInEasing)) { it / 24 }) togetherWith
-                                fadeOut(tween(160))
-                        }
-                    },
+                    transitionSpec = { fadeIn(tween(210, delayMillis = 90)) togetherWith fadeOut(tween(90)) },
                     label = "onboarding",
-                ) { s ->
-                    val swiped = if (backFrom != null) s == backFrom else s == step
-                    Page(s, if (swiped) Modifier.predictiveBackTransform(back) else Modifier)
-                }
+                ) { s -> Page(s) }
             }
 
             val pausedCount = pauseChoices.count { it.component.packageName in paused }
@@ -287,7 +257,7 @@ fun Onboarding(
                 ) { Text(primary, style = ButtonDefaults.textStyleFor(buttonHeight)) }
                 Spacer(Modifier.height(4.dp))
                 TextButton(
-                    shapes = ButtonDefaults.shapes(),
+                    shapes = ButtonDefaults.shapesFor(buttonHeight),
                     onClick = {
                         // "Not now" on a choice step undoes what was picked there.
                         when (step) {
@@ -299,8 +269,9 @@ fun Onboarding(
                     },
                     enabled = secondary != null,
                     colors = ButtonDefaults.textButtonColors(contentColor = c.fg),
-                    modifier = Modifier.height(48.dp).alpha(if (secondary != null) 1f else 0f),
-                ) { Text(secondary.orEmpty(), style = MaterialTheme.typography.titleSmall) }
+                    contentPadding = ButtonDefaults.contentPaddingFor(buttonHeight),
+                    modifier = Modifier.fillMaxWidth().heightIn(min = buttonHeight).alpha(if (secondary != null) 1f else 0f),
+                ) { Text(secondary.orEmpty(), style = ButtonDefaults.textStyleFor(buttonHeight)) }
             }
         }
     }
