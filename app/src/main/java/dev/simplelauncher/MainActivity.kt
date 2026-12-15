@@ -5,7 +5,9 @@ import android.annotation.SuppressLint
 import android.app.WallpaperColors
 import android.app.WallpaperManager
 import android.app.role.RoleManager
+import android.app.ActivityOptions
 import android.content.Intent
+import android.view.MotionEvent
 import android.content.res.Configuration
 import android.graphics.Color
 import android.os.Build
@@ -99,7 +101,14 @@ class MainActivity : ComponentActivity() {
                     onOpenSettings = {
                         // Its own task, like any app's settings: back from it is then Android's
                         // "back to home" animation, which it doesn't play inside the home task.
-                        startActivity(Intent(this, SettingsActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK))
+                        // Opens growing out of where you touched (the long press or the settings row),
+                        // the system's standard launcher animation, instead of fading over the home screen.
+                        val options = ActivityOptions.makeClipRevealAnimation(window.decorView, lastTouchX, lastTouchY, 0, 0)
+                        startActivity(
+                            Intent(this, SettingsActivity::class.java)
+                                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK),
+                            options.toBundle(),
+                        )
                     },
                 )
             }
@@ -158,6 +167,18 @@ class MainActivity : ComponentActivity() {
             systemBarsBehavior = androidx.core.view.WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
             hide(androidx.core.view.WindowInsetsCompat.Type.statusBars())
         }
+    }
+
+    /** Where the last touch started: the settings open from there. */
+    private var lastTouchX = 0
+    private var lastTouchY = 0
+
+    override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
+        if (ev.actionMasked == MotionEvent.ACTION_DOWN) {
+            lastTouchX = ev.x.toInt()
+            lastTouchY = ev.y.toInt()
+        }
+        return super.dispatchTouchEvent(ev)
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
