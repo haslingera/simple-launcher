@@ -6,3 +6,5 @@
   `MaterialExpressiveTheme`) over hand-built look-alikes. Custom drawing only where the launcher's
   own look needs it (home screen, search sheet, pause screen).
 - Back navigation uses predictive back (`PredictiveBackHandler`, `enableOnBackInvokedCallback`).
+- Never hand-build page transitions or back animations. Separate screens (settings, app lists) are
+  their own activities, so Android draws the open/close and predictive back animations itself.
