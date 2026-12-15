@@ -1459,6 +1459,14 @@ private fun SearchContent(
                             )
                         },
                 )
+                // What the card last showed: while it fades out, it keeps showing that (the note
+                // clearing would otherwise bring the buttons back for the length of the fade).
+                var cardText by remember { mutableStateOf("") }
+                var cardAnswered by remember { mutableStateOf(false) }
+                if (cardShown) {
+                    cardText = suggestNote ?: suggestion.orEmpty()
+                    cardAnswered = suggestNote != null
+                }
                 androidx.compose.animation.AnimatedVisibility(
                     visible = cardShown,
                     enter = fadeIn(tween(240, 80)) + slideInVertically(tween(320, easing = Emphasized)) { it / 3 },
@@ -1469,8 +1477,8 @@ private fun SearchContent(
                         .onSizeChanged { with(density) { if (it.height > 0) cardHeight = it.height.toDp() } },
                 ) {
                     SuggestionCard(
-                        text = suggestNote ?: suggestion.orEmpty(),
-                        answered = suggestNote != null,
+                        text = cardText,
+                        answered = cardAnswered,
                         onAccept = onSuggestAccept,
                         onDecline = onSuggestDecline,
                     )
