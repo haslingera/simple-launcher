@@ -134,7 +134,12 @@ fun Onboarding(
     var favKey by remember { mutableStateOf(vm.favouriteKey()) }
 
     // Back goes to the previous step, with the same fade as going forward.
-    BackHandler(enabled = stepIndex > 0) { stepIndex-- }
+    // Steps actually shown, so back skips the ones that were already set up.
+    var history by rememberSaveable { mutableStateOf(IntArray(0)) }
+    BackHandler(enabled = history.isNotEmpty()) {
+        stepIndex = history.last()
+        history = history.copyOf(history.size - 1)
+    }
 
     // Distracting apps first (installed ones from the list, then the most-used), favourites
     // from the remaining most-used apps or familiar "good" ones.
@@ -165,6 +170,7 @@ fun Onboarding(
                 if (!done || i == Step.entries.lastIndex) break
                 i++
             }
+            history += stepIndex
             stepIndex = i
         } else vm.finishOnboarding()
     }
