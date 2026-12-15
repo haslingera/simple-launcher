@@ -12,5 +12,10 @@
         <item name="android:windowLightStatusBar">false</item>
     </style>
     <!-- The settings screens: plain, opaque, with the system's own window animations. -->
-    <style name="Theme.SimpleLauncher.Settings" parent="android:Theme.Material.Light.NoActionBar" />
+    <style name="Theme.SimpleLauncher.Settings" parent="android:Theme.Material.Light.NoActionBar">
+        <!-- No blank placeholder window: Android otherwise shows one first and fades the page
+             in over it, which looked like the rows flickering in. The opening animation then
+             shows the real page straight away. -->
+        <item name="android:windowDisablePreview">true</item>
+    </style>
 </resources>
