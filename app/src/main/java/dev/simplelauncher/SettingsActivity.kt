@@ -36,10 +36,6 @@ class SettingsActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
-        // Opened from the home screen, Android covers the page with a splash screen and then
-        // wipes it away top-down: the flicker. Taking over that exit (the official way) and
-        // removing the splash at once shows the page as soon as it's drawn.
-        if (Build.VERSION.SDK_INT >= 31) splashScreen.setOnExitAnimationListener { it.remove() }
         setContent {
             LauncherTheme {
                 SettingsPage(
