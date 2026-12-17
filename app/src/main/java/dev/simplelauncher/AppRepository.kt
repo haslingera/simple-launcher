@@ -16,8 +16,6 @@ import android.util.LruCache
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.core.graphics.drawable.toBitmap
-import java.text.Normalizer
-import java.util.Locale
 
 class AppEntry(
     val label: String,
@@ -27,8 +25,11 @@ class AppEntry(
 ) {
     val key: String = "${component.flattenToString()}#${user.hashCode()}"
 
-    /** Lowercased, accent-free label used for matching. */
+    /** Lowercased, accent-free label, for sorting. */
     val searchKey: String = normalize(label)
+
+    /** What the search matches against (see [SearchKey]). */
+    val search: SearchKey by lazy { SearchKey(label, component.packageName) }
 }
 
 /** One of an app's shortcuts (e.g. "New message"), for its long-press menu. */
@@ -141,29 +142,11 @@ class AppRepository(private val context: Context) {
  * on purpose: there is no app list to scroll through.
  */
 fun searchApps(apps: List<AppEntry>, query: String, limit: Int = 30): List<AppEntry> {
-    val q = normalize(query.trim())
+    val q = normalizeQuery(query.trim())
     if (q.isEmpty()) return emptyList()
     return apps
-        .mapNotNull { app -> matchScore(app.searchKey, q)?.let { app to it } }
+        .mapNotNull { app -> app.search.score(q)?.let { app to it } }
         .sortedWith(compareBy({ it.second }, { it.first.searchKey }))
         .take(limit)
         .map { it.first }
 }
-
-/** Lower is better; null means no match. */
-private fun matchScore(label: String, q: String): Int? = when {
-    label == q -> 0
-    label.startsWith(q) -> 1
-    label.split(' ', '-', '_', '.').any { it.startsWith(q) } -> 2
-    label.contains(q) -> 3
-    initials(label).startsWith(q) -> 4
-    else -> null
-}
-
-private fun initials(label: String): String =
-    label.split(' ', '-', '_', '.').filter { it.isNotEmpty() }.joinToString("") { it.take(1) }
-
-private val diacritics = Regex("\\p{Mn}+")
-
-internal fun normalize(s: String): String =
-    Normalizer.normalize(s, Normalizer.Form.NFD).replace(diacritics, "").lowercase(Locale.getDefault())
