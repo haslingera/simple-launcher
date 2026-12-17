@@ -152,4 +152,7 @@
     <string name="settings_no_results">일치하는 설정이 없습니다</string>
     <string name="settings_no_apps">일치하는 앱이 없습니다</string>
     <string name="clear_search">검색어 지우기</string>
+    <string name="settings_forget_picks">학습된 검색 지우기</string>
+    <string name="settings_forget_picks_desc">입력한 내용으로 자주 여는 앱이 먼저 표시됩니다</string>
+    <string name="settings_forget_picks_none">아직 학습한 내용이 없습니다</string>
 </resources>

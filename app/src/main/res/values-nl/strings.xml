@@ -156,4 +156,7 @@
     <string name="settings_no_results">Geen overeenkomende instellingen</string>
     <string name="settings_no_apps">Geen overeenkomende apps</string>
     <string name="clear_search">Zoekopdracht wissen</string>
+    <string name="settings_forget_picks">Geleerde zoekopdrachten vergeten</string>
+    <string name="settings_forget_picks_desc">Apps die je vaak opent voor wat je typt, komen eerst</string>
+    <string name="settings_forget_picks_none">Nog niets geleerd</string>
 </resources>

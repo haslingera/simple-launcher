@@ -156,4 +156,7 @@
     <string name="settings_no_results">Eşleşen ayar yok</string>
     <string name="settings_no_apps">Eşleşen uygulama yok</string>
     <string name="clear_search">Aramayı temizle</string>
+    <string name="settings_forget_picks">Öğrenilen aramayı unut</string>
+    <string name="settings_forget_picks_desc">Yazdığına göre sık açtığın uygulamalar önce gelir</string>
+    <string name="settings_forget_picks_none">Henüz bir şey öğrenilmedi</string>
 </resources>

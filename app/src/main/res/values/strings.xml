@@ -156,4 +156,7 @@
     <string name="settings_no_results">No matching settings</string>
     <string name="settings_no_apps">No matching apps</string>
     <string name="clear_search">Clear search</string>
+    <string name="settings_forget_picks">Forget learned search</string>
+    <string name="settings_forget_picks_desc">Apps you often open for what you type come first</string>
+    <string name="settings_forget_picks_none">Nothing learned yet</string>
 </resources>

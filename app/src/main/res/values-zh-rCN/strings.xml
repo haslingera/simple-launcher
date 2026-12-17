@@ -152,4 +152,7 @@
     <string name="settings_no_results">没有匹配的设置</string>
     <string name="settings_no_apps">没有匹配的应用</string>
     <string name="clear_search">清除搜索</string>
+    <string name="settings_forget_picks">清除搜索学习记录</string>
+    <string name="settings_forget_picks_desc">根据输入经常打开的应用会排在前面</string>
+    <string name="settings_forget_picks_none">尚未学习任何内容</string>
 </resources>

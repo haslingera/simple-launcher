@@ -156,4 +156,7 @@
     <string name="settings_no_results">Keine passenden Einstellungen</string>
     <string name="settings_no_apps">Keine passenden Apps</string>
     <string name="clear_search">Suche löschen</string>
+    <string name="settings_forget_picks">Gelernte Suche vergessen</string>
+    <string name="settings_forget_picks_desc">Apps, die du für deine Eingabe oft öffnest, stehen oben</string>
+    <string name="settings_forget_picks_none">Noch nichts gelernt</string>
 </resources>

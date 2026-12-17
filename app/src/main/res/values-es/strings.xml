@@ -161,4 +161,7 @@
     <string name="settings_no_results">No hay ajustes que coincidan</string>
     <string name="settings_no_apps">No hay aplicaciones que coincidan</string>
     <string name="clear_search">Borrar búsqueda</string>
+    <string name="settings_forget_picks">Olvidar lo aprendido en la búsqueda</string>
+    <string name="settings_forget_picks_desc">Las apps que sueles abrir con lo que escribes salen primero</string>
+    <string name="settings_forget_picks_none">Aún no ha aprendido nada</string>
 </resources>

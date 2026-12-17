@@ -161,4 +161,7 @@
     <string name="settings_no_results">Nessuna impostazione corrispondente</string>
     <string name="settings_no_apps">Nessuna app corrispondente</string>
     <string name="clear_search">Cancella ricerca</string>
+    <string name="settings_forget_picks">Dimentica la ricerca appresa</string>
+    <string name="settings_forget_picks_desc">Le app che apri spesso per ciò che scrivi compaiono per prime</string>
+    <string name="settings_forget_picks_none">Niente appreso finora</string>
 </resources>

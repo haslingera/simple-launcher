@@ -161,4 +161,7 @@
     <string name="settings_no_results">Nenhuma configuração encontrada</string>
     <string name="settings_no_apps">Nenhum app encontrado</string>
     <string name="clear_search">Limpar pesquisa</string>
+    <string name="settings_forget_picks">Esquecer o que a busca aprendeu</string>
+    <string name="settings_forget_picks_desc">Apps que você abre com frequência para o que digita aparecem primeiro</string>
+    <string name="settings_forget_picks_none">Nada aprendido ainda</string>
 </resources>

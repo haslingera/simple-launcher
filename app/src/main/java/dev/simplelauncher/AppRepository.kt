@@ -140,13 +140,26 @@ class AppRepository(private val context: Context) {
 /**
  * Returns apps matching [query], best matches first. An empty query matches nothing,
  * on purpose: there is no app list to scroll through.
+ *
+ * [learned] is how strongly each app was picked before for this query (see [PickMemory]):
+ * an app you've chosen a couple of times comes first, and otherwise it breaks ties.
  */
-fun searchApps(apps: List<AppEntry>, query: String, limit: Int = 30): List<AppEntry> {
+fun searchApps(
+    apps: List<AppEntry>,
+    query: String,
+    limit: Int = 30,
+    learned: (query: String, app: AppEntry) -> Float = { _, _ -> 0f },
+): List<AppEntry> {
     val q = normalizeQuery(query.trim())
     if (q.isEmpty()) return emptyList()
     return apps
-        .mapNotNull { app -> app.search.score(q)?.let { app to it } }
-        .sortedWith(compareBy({ it.second }, { it.first.searchKey }))
+        .mapNotNull { app ->
+            app.search.score(q)?.let { score ->
+                val weight = learned(q, app)
+                Triple(app, if (weight >= PickMemory.LEARNED) -1 else score, weight)
+            }
+        }
+        .sortedWith(compareBy({ it.second }, { -it.third }, { it.first.searchKey }))
         .take(limit)
         .map { it.first }
 }

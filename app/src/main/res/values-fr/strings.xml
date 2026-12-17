@@ -161,4 +161,7 @@
     <string name="settings_no_results">Aucun paramètre correspondant</string>
     <string name="settings_no_apps">Aucune appli correspondante</string>
     <string name="clear_search">Effacer la recherche</string>
+    <string name="settings_forget_picks">Oublier l’apprentissage de la recherche</string>
+    <string name="settings_forget_picks_desc">Les apps que vous ouvrez souvent pour ce que vous tapez passent en premier</string>
+    <string name="settings_forget_picks_none">Rien appris pour l’instant</string>
 </resources>

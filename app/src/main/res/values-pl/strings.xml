@@ -166,4 +166,7 @@
     <string name="settings_no_results">Brak pasujących ustawień</string>
     <string name="settings_no_apps">Brak pasujących aplikacji</string>
     <string name="clear_search">Wyczyść wyszukiwanie</string>
+    <string name="settings_forget_picks">Zapomnij wyuczone wyszukiwanie</string>
+    <string name="settings_forget_picks_desc">Aplikacje, które często otwierasz po wpisaniu tekstu, są na górze</string>
+    <string name="settings_forget_picks_none">Jeszcze niczego się nie nauczono</string>
 </resources>

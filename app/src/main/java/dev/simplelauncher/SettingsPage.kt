@@ -133,6 +133,7 @@ fun SettingsPage(
     val paused by vm.pausedApps.collectAsStateWithLifecycle()
     val favourite by vm.favourite.collectAsStateWithLifecycle()
     val engine by vm.engine.collectAsStateWithLifecycle()
+    val hasLearned by vm.hasLearned.collectAsStateWithLifecycle()
     val showWeather by vm.showWeather.collectAsStateWithLifecycle()
     val showScreenTime by vm.showScreenTime.collectAsStateWithLifecycle()
     val suggest by vm.suggestPauses.collectAsStateWithLifecycle()
@@ -188,6 +189,10 @@ fun SettingsPage(
         stringResource(R.string.settings_section_search) to listOf(
             Entry(R.drawable.ic_s_web, stringResource(R.string.settings_web_search),
                 engine?.label ?: stringResource(R.string.not_set), onClick = { dialog = "engine" }),
+            // The search learns which app you open for what you type; this forgets it.
+            Entry(R.drawable.ic_s_history, stringResource(R.string.settings_forget_picks),
+                stringResource(if (hasLearned) R.string.settings_forget_picks_desc else R.string.settings_forget_picks_none),
+                onClick = if (hasLearned) vm::forgetPicks else null),
         ),
         stringResource(R.string.settings_section_language) to listOf(
             Entry(R.drawable.ic_s_language, stringResource(R.string.settings_language), languageName(language),
@@ -288,7 +293,12 @@ private class Entry(
     val checked: Boolean? = null,
     val onClick: (() -> Unit)?,
 ) {
-    fun matches(q: String) = title.contains(q, ignoreCase = true) || subtitle?.contains(q, ignoreCase = true) == true
+    /** The same matching as the app search (see [SearchKey]), on the title or the description. */
+    fun matches(q: String): Boolean {
+        val nq = normalizeQuery(q)
+        if (nq.isEmpty()) return false
+        return SearchKey(title).score(nq) != null || subtitle?.let { SearchKey(it).score(nq) } != null
+    }
 }
 
 /** A setting as a Material 3 Expressive segmented list item (its own card in the group). */
@@ -367,7 +377,8 @@ private fun AppPickerPage(
     val iconPx = with(LocalDensity.current) { 40.dp.roundToPx() }
     var query by rememberSaveable { mutableStateOf("") }
     val q = query.trim()
-    val shown = remember(apps, q) { if (q.isEmpty()) apps else apps.filter { it.label.contains(q, ignoreCase = true) } }
+    // The same search as on the home screen, best matches first.
+    val shown = remember(apps, q) { if (q.isEmpty()) apps else searchApps(apps, q, limit = Int.MAX_VALUE) }
     val bar = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
     Scaffold(
         modifier = Modifier.nestedScroll(bar.nestedScrollConnection),

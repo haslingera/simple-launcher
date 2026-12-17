@@ -546,7 +546,15 @@ fun LauncherScreen(
         if (!go()) launching = false
     }
 
-    fun launchApp(app: AppEntry) = launchOrPause(app) { vm.launch(app) }
+    // Opened from the search: the search learns it for what was typed (see PickMemory).
+    fun launchApp(app: AppEntry) {
+        // What was typed, now: the search may have closed by the time the pause lets it open.
+        val typed = if (searchOpen) vm.query.value else ""
+        launchOrPause(app) {
+            vm.learnPick(app, typed)
+            vm.launch(app)
+        }
+    }
 
     val appMenu = remember(vm) {
         AppMenu(

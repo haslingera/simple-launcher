@@ -297,8 +297,32 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
     private val _query = MutableStateFlow("")
     val query: StateFlow<String> = _query.asStateFlow()
 
-    val results: StateFlow<List<AppEntry>> = combine(apps, _query) { list, q -> searchApps(list, q) }
-        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+    private val pickMemory = PickMemory(pausePrefs)
+    /** Bumped when something was learned, so the results are ranked again. */
+    private val _learned = MutableStateFlow(0)
+    private val _hasLearned = MutableStateFlow(!pickMemory.isEmpty())
+    /** Whether the search has learned anything from your picks (the settings offer to forget it). */
+    val hasLearned: StateFlow<Boolean> = _hasLearned.asStateFlow()
+
+    val results: StateFlow<List<AppEntry>> = combine(apps, _query, _learned) { list, q, _ ->
+        searchApps(list, q) { nq, app -> pickMemory.weight(nq, app.key) }
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+
+    /** You opened [app] after typing [typed] in the search: remember it for that. */
+    fun learnPick(app: AppEntry, typed: String) {
+        val q = normalizeQuery(typed.trim())
+        if (q.isEmpty()) return
+        pickMemory.record(q, app.key)
+        _learned.value++
+        _hasLearned.value = true
+    }
+
+    /** Forget what the search learned from your picks. */
+    fun forgetPicks() {
+        pickMemory.clear()
+        _learned.value++
+        _hasLearned.value = false
+    }
 
     private val _weather = MutableStateFlow(weatherRepo.cached())
     val weather: StateFlow<Weather?> = _weather.asStateFlow()
