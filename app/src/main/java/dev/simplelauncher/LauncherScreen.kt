@@ -1053,8 +1053,9 @@ fun LauncherScreen(
         favourite?.let { app ->
             FavouriteBubble(
                 app = app,
-                cachedIcon = vm::cachedIcon,
-                loadIcon = vm::icon,
+                // Always themed here (when the app has a themed icon), whatever the setting.
+                cachedIcon = vm::cachedFavouriteIcon,
+                loadIcon = vm::favouriteIcon,
                 menu = appMenu,
                 enabled = !searchOpen,
                 onClick = { launchApp(app) },

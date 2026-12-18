@@ -384,6 +384,11 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
 
     fun cachedIcon(app: AppEntry) = appRepo.cachedIcon(app)
 
+    /** The favourite's icon on the home screen: themed whenever the app has a themed version. */
+    fun cachedFavouriteIcon(app: AppEntry) = appRepo.cachedIcon(app, themedAlways = true)
+    suspend fun favouriteIcon(app: AppEntry, sizePx: Int) =
+        withContext(Dispatchers.IO) { appRepo.icon(app, sizePx, themedAlways = true) }
+
     suspend fun icon(app: AppEntry, sizePx: Int) = withContext(Dispatchers.IO) { appRepo.icon(app, sizePx) }
 
     fun openAppInfo(app: AppEntry) = appRepo.openAppInfo(app)

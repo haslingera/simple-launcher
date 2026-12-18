@@ -86,8 +86,9 @@ class AppRepository(private val context: Context) {
      */
     fun setThemed(on: Boolean): Boolean {
         val use = on && Build.VERSION.SDK_INT >= 33
-        val colors = if (use) themedColors() else 0 to 0
-        val style = if (use) "themed-${colors.first}-${colors.second}" else "plain"
+        // The colours count even with themed icons off: the favourite always uses them.
+        val colors = if (Build.VERSION.SDK_INT >= 33) themedColors() else 0 to 0
+        val style = "${if (use) "themed" else "plain"}-${colors.first}-${colors.second}"
         if (style == iconStyle) return false
         themed = use
         themeColors = colors
@@ -111,17 +112,21 @@ class AppRepository(private val context: Context) {
     val iconSizePx: Int = (40 * context.resources.displayMetrics.density).toInt()
 
     /** The icon if already loaded, so a row can show it on its very first frame. */
-    fun cachedIcon(app: AppEntry): ImageBitmap? = icons.get(app.iconKey)
+    fun cachedIcon(app: AppEntry, themedAlways: Boolean = false): ImageBitmap? = icons.get(cacheKey(app, themedAlways))
+
+    private fun cacheKey(app: AppEntry, themedAlways: Boolean) =
+        if (themedAlways && !themed) "${app.iconKey}|themed" else app.iconKey
 
     /** The app's icon (with work-profile badge), loaded off the main thread and cached. */
-    fun icon(app: AppEntry, sizePx: Int): ImageBitmap? {
-        icons.get(app.iconKey)?.let { return it }
+    fun icon(app: AppEntry, sizePx: Int, themedAlways: Boolean = false): ImageBitmap? {
+        val key = cacheKey(app, themedAlways)
+        icons.get(key)?.let { return it }
         val density = context.resources.displayMetrics.densityDpi
         val bitmap = runCatching {
-            val drawable = (if (themed) themedIcon(app, density) else null) ?: app.info.getBadgedIcon(density)
+            val drawable = (if (themed || themedAlways) themedIcon(app, density) else null) ?: app.info.getBadgedIcon(density)
             drawable.toBitmap(sizePx, sizePx).asImageBitmap()
         }.getOrNull() ?: return null
-        icons.put(app.iconKey, bitmap)
+        icons.put(key, bitmap)
         return bitmap
     }
 
