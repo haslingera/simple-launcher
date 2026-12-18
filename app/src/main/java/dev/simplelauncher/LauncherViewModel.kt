@@ -312,7 +312,7 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
     val query: StateFlow<String> = _query.asStateFlow()
 
     private val pickMemory = PickMemory(pausePrefs)
-    /** Bumped when something was learned, so the results are ranked again. */
+    /** Bumped when the learned picks are forgotten, so the results are ranked again. */
     private val _learned = MutableStateFlow(0)
     private val _hasLearned = MutableStateFlow(!pickMemory.isEmpty())
     /** Whether the search has learned anything from your picks (the settings offer to forget it). */
@@ -326,8 +326,9 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
     fun learnPick(app: AppEntry, typed: String) {
         val q = normalizeQuery(typed.trim())
         if (q.isEmpty()) return
+        // Saved now, but the results on screen keep their order: re-ranking them here made the
+        // list reorder under your finger as you tapped. The next search uses what was learned.
         pickMemory.record(q, app.key)
-        _learned.value++
         _hasLearned.value = true
     }
 
