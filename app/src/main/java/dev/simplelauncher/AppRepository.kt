@@ -7,6 +7,12 @@ import android.content.pm.ApplicationInfo
 import android.content.pm.LauncherActivityInfo
 import android.content.pm.LauncherApps
 import android.content.pm.ShortcutInfo
+import android.content.res.Configuration
+import android.graphics.drawable.AdaptiveIconDrawable
+import android.graphics.drawable.ColorDrawable
+import android.graphics.drawable.Drawable
+import android.os.Build
+import androidx.annotation.RequiresApi
 import android.net.Uri
 import android.os.Handler
 import android.os.Looper
@@ -22,6 +28,11 @@ class AppEntry(
     val component: ComponentName,
     val user: UserHandle,
     internal val info: LauncherActivityInfo,
+    /**
+     * Changes whenever the icon may have: the app was updated (a new install directory), or
+     * the icon style or its colours changed. Icons are cached and shown under this key.
+     */
+    val iconKey: String = component.flattenToString(),
 ) {
     val key: String = "${component.flattenToString()}#${user.hashCode()}"
 
@@ -48,27 +59,80 @@ class AppRepository(private val context: Context) {
         return userManager.userProfiles
             .flatMap { user -> launcherApps.getActivityList(null, user).map { it to user } }
             .filter { (info, _) -> info.applicationInfo.packageName != self }
-            .map { (info, user) -> AppEntry(info.label.toString(), info.componentName, user, info) }
+            .map { (info, user) ->
+                AppEntry(
+                    info.label.toString(), info.componentName, user, info,
+                    iconKey = "${info.componentName.flattenToString()}#${user.hashCode()}|${info.applicationInfo.sourceDir}|$iconStyle",
+                )
+            }
             .sortedBy { it.searchKey }
     }
 
     private val icons = LruCache<String, ImageBitmap>(600)
 
+    /**
+     * Themed icons (Android 13+): apps that ship a single-colour version of their icon are
+     * drawn in two tones of the wallpaper's colours, like Pixel Launcher's "Themed icons".
+     * Apps without one keep their own icon.
+     */
+    private var themed = false
+    private var themeColors = 0 to 0
+    private var iconStyle = "plain"
+
+    /**
+     * Sets the icon style; true if it changed (then the apps must be reloaded, so every icon
+     * gets a new key and is drawn again). Called on every return, so a new wallpaper or a
+     * switch between light and dark is picked up too.
+     */
+    fun setThemed(on: Boolean): Boolean {
+        val use = on && Build.VERSION.SDK_INT >= 33
+        val colors = if (use) themedColors() else 0 to 0
+        val style = if (use) "themed-${colors.first}-${colors.second}" else "plain"
+        if (style == iconStyle) return false
+        themed = use
+        themeColors = colors
+        iconStyle = style
+        icons.evictAll()
+        return true
+    }
+
+    /** Pixel Launcher's tones: a light accent background with a dark symbol, the reverse when dark. */
+    @RequiresApi(31)
+    private fun themedColors(): Pair<Int, Int> {
+        val night = context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
+        return if (night) {
+            context.getColor(android.R.color.system_neutral1_800) to context.getColor(android.R.color.system_accent1_100)
+        } else {
+            context.getColor(android.R.color.system_accent1_100) to context.getColor(android.R.color.system_neutral2_700)
+        }
+    }
+
     /** Icon size used everywhere: 40dp, matching IconSize in the UI. */
     val iconSizePx: Int = (40 * context.resources.displayMetrics.density).toInt()
 
     /** The icon if already loaded, so a row can show it on its very first frame. */
-    fun cachedIcon(app: AppEntry): ImageBitmap? = icons.get(app.key)
+    fun cachedIcon(app: AppEntry): ImageBitmap? = icons.get(app.iconKey)
 
     /** The app's icon (with work-profile badge), loaded off the main thread and cached. */
     fun icon(app: AppEntry, sizePx: Int): ImageBitmap? {
-        icons.get(app.key)?.let { return it }
+        icons.get(app.iconKey)?.let { return it }
         val density = context.resources.displayMetrics.densityDpi
         val bitmap = runCatching {
-            app.info.getBadgedIcon(density).toBitmap(sizePx, sizePx).asImageBitmap()
+            val drawable = (if (themed) themedIcon(app, density) else null) ?: app.info.getBadgedIcon(density)
+            drawable.toBitmap(sizePx, sizePx).asImageBitmap()
         }.getOrNull() ?: return null
-        icons.put(app.key, bitmap)
+        icons.put(app.iconKey, bitmap)
         return bitmap
+    }
+
+    /** The app's single-colour icon on the theme's background, or null if it has none. */
+    private fun themedIcon(app: AppEntry, density: Int): Drawable? {
+        if (Build.VERSION.SDK_INT < 33) return null
+        val mono = (app.info.getIcon(density) as? AdaptiveIconDrawable)?.monochrome ?: return null
+        val (background, symbol) = themeColors
+        mono.mutate().setTint(symbol)
+        val icon = AdaptiveIconDrawable(ColorDrawable(background), mono)
+        return context.packageManager.getUserBadgedIcon(icon, app.user)
     }
 
     fun launch(app: AppEntry): Boolean = runCatching {

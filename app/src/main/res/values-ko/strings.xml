@@ -155,4 +155,6 @@
     <string name="settings_forget_picks">학습된 검색 지우기</string>
     <string name="settings_forget_picks_desc">입력한 내용으로 자주 여는 앱이 먼저 표시됩니다</string>
     <string name="settings_forget_picks_none">아직 학습한 내용이 없습니다</string>
+    <string name="settings_themed_icons">테마 아이콘</string>
+    <string name="settings_themed_icons_sub">지원하는 앱의 아이콘을 배경화면 색상으로 표시합니다</string>
 </resources>

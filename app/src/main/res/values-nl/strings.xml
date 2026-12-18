@@ -159,4 +159,6 @@
     <string name="settings_forget_picks">Geleerde zoekopdrachten vergeten</string>
     <string name="settings_forget_picks_desc">Apps die je vaak opent voor wat je typt, komen eerst</string>
     <string name="settings_forget_picks_none">Nog niets geleerd</string>
+    <string name="settings_themed_icons">Pictogrammen met thema</string>
+    <string name="settings_themed_icons_sub">App-pictogrammen in de kleuren van je achtergrond, als de app dat ondersteunt</string>
 </resources>

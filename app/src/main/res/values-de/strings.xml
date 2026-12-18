@@ -159,4 +159,6 @@
     <string name="settings_forget_picks">Gelernte Suche vergessen</string>
     <string name="settings_forget_picks_desc">Apps, die du für deine Eingabe oft öffnest, stehen oben</string>
     <string name="settings_forget_picks_none">Noch nichts gelernt</string>
+    <string name="settings_themed_icons">Designsymbole</string>
+    <string name="settings_themed_icons_sub">App-Symbole in den Farben deines Hintergrunds, wenn die App das unterstützt</string>
 </resources>

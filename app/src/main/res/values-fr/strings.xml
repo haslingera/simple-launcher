@@ -164,4 +164,6 @@
     <string name="settings_forget_picks">Oublier l’apprentissage de la recherche</string>
     <string name="settings_forget_picks_desc">Les apps que vous ouvrez souvent pour ce que vous tapez passent en premier</string>
     <string name="settings_forget_picks_none">Rien appris pour l’instant</string>
+    <string name="settings_themed_icons">Icônes à thème</string>
+    <string name="settings_themed_icons_sub">Icônes d’apps aux couleurs de votre fond d’écran, si l’app le permet</string>
 </resources>

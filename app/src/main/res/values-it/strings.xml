@@ -164,4 +164,6 @@
     <string name="settings_forget_picks">Dimentica la ricerca appresa</string>
     <string name="settings_forget_picks_desc">Le app che apri spesso per ciò che scrivi compaiono per prime</string>
     <string name="settings_forget_picks_none">Niente appreso finora</string>
+    <string name="settings_themed_icons">Icone a tema</string>
+    <string name="settings_themed_icons_sub">Icone delle app nei colori dello sfondo, se l’app lo supporta</string>
 </resources>

@@ -159,4 +159,6 @@
     <string name="settings_forget_picks">Forget learned search</string>
     <string name="settings_forget_picks_desc">Apps you often open for what you type come first</string>
     <string name="settings_forget_picks_none">Nothing learned yet</string>
+    <string name="settings_themed_icons">Themed icons</string>
+    <string name="settings_themed_icons_sub">App icons in your wallpaper\'s colours, where apps support it</string>
 </resources>

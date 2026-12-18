@@ -1,5 +1,6 @@
 package dev.simplelauncher
 
+import android.os.Build
 import android.content.Intent
 import androidx.compose.animation.core.FastOutLinearInEasing
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -135,6 +136,7 @@ fun SettingsPage(
     val engine by vm.engine.collectAsStateWithLifecycle()
     val hasLearned by vm.hasLearned.collectAsStateWithLifecycle()
     val showWeather by vm.showWeather.collectAsStateWithLifecycle()
+    val themedIcons by vm.themedIcons.collectAsStateWithLifecycle()
     val showScreenTime by vm.showScreenTime.collectAsStateWithLifecycle()
     val suggest by vm.suggestPauses.collectAsStateWithLifecycle()
     val weekly by vm.weeklyCheckIn.collectAsStateWithLifecycle()
@@ -154,6 +156,10 @@ fun SettingsPage(
                 stringResource(R.string.settings_home_app_off), onClick = onSetHome) else null,
             Entry(R.drawable.ic_star, stringResource(R.string.favourite_title),
                 favourite?.label ?: stringResource(R.string.settings_favourite_none), onClick = { onOpenApps("favourite") }),
+            // Themed icons only exist from Android 13 on.
+            if (Build.VERSION.SDK_INT >= 33) Entry(R.drawable.ic_s_palette, stringResource(R.string.settings_themed_icons),
+                stringResource(R.string.settings_themed_icons_sub),
+                checked = themedIcons, onClick = { vm.setThemedIcons(!themedIcons) }) else null,
             Entry(R.drawable.ic_s_weather, stringResource(R.string.settings_weather), stringResource(R.string.settings_weather_sub),
                 checked = showWeather, onClick = {
                     vm.setShowWeather(!showWeather)
@@ -424,7 +430,7 @@ private fun AppPickerPage(
                 )
             }
             itemsIndexed(shown, key = { _, app -> app.key }) { i, app ->
-                val icon by produceState(cachedIcon(app), app.key) { if (value == null) value = loadIcon(app, iconPx) }
+                val icon by produceState(cachedIcon(app), app.iconKey) { value = cachedIcon(app) ?: loadIcon(app, iconPx) }
                 PickerRow(icon = icon, label = app.label, on = selected(app), multi = multi, index = i, count = shown.size) {
                     onToggle(app)
                 }

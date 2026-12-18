@@ -159,4 +159,6 @@
     <string name="settings_forget_picks">Öğrenilen aramayı unut</string>
     <string name="settings_forget_picks_desc">Yazdığına göre sık açtığın uygulamalar önce gelir</string>
     <string name="settings_forget_picks_none">Henüz bir şey öğrenilmedi</string>
+    <string name="settings_themed_icons">Temalı simgeler</string>
+    <string name="settings_themed_icons_sub">Destekleyen uygulamaların simgeleri duvar kağıdının renklerinde</string>
 </resources>

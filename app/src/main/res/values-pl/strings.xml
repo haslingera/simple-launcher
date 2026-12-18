@@ -169,4 +169,6 @@
     <string name="settings_forget_picks">Zapomnij wyuczone wyszukiwanie</string>
     <string name="settings_forget_picks_desc">Aplikacje, które często otwierasz po wpisaniu tekstu, są na górze</string>
     <string name="settings_forget_picks_none">Jeszcze niczego się nie nauczono</string>
+    <string name="settings_themed_icons">Ikony z motywem</string>
+    <string name="settings_themed_icons_sub">Ikony aplikacji w kolorach tapety, jeśli aplikacja to obsługuje</string>
 </resources>

@@ -155,4 +155,6 @@
     <string name="settings_forget_picks">学習した検索をリセット</string>
     <string name="settings_forget_picks_desc">入力に対してよく開くアプリが先頭に表示されます</string>
     <string name="settings_forget_picks_none">まだ学習していません</string>
+    <string name="settings_themed_icons">テーマアイコン</string>
+    <string name="settings_themed_icons_sub">対応アプリのアイコンを壁紙の色で表示します</string>
 </resources>

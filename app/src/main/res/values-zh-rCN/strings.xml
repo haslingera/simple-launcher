@@ -155,4 +155,6 @@
     <string name="settings_forget_picks">清除搜索学习记录</string>
     <string name="settings_forget_picks_desc">根据输入经常打开的应用会排在前面</string>
     <string name="settings_forget_picks_none">尚未学习任何内容</string>
+    <string name="settings_themed_icons">主题图标</string>
+    <string name="settings_themed_icons_sub">在应用支持时，以壁纸颜色显示应用图标</string>
 </resources>

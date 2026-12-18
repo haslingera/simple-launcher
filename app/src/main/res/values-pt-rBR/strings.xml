@@ -164,4 +164,6 @@
     <string name="settings_forget_picks">Esquecer o que a busca aprendeu</string>
     <string name="settings_forget_picks_desc">Apps que você abre com frequência para o que digita aparecem primeiro</string>
     <string name="settings_forget_picks_none">Nada aprendido ainda</string>
+    <string name="settings_themed_icons">Ícones com tema</string>
+    <string name="settings_themed_icons_sub">Ícones dos apps nas cores do seu plano de fundo, se o app oferecer suporte</string>
 </resources>

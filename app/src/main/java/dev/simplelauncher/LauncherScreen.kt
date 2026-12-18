@@ -1735,8 +1735,8 @@ private fun StackedResults(
                 ) {
                     if (app != null) {
                         val iconPx = with(density) { IconSize.roundToPx() }
-                        val icon by produceState(cachedIcon(app), app.key) {
-                            if (value == null) value = loadIcon(app, iconPx)
+                        val icon by produceState(cachedIcon(app), app.iconKey) {
+                            value = cachedIcon(app) ?: loadIcon(app, iconPx)
                         }
                         icon?.let { Image(it, contentDescription = null, modifier = Modifier.size(IconSize)) }
                         val open = menuFor?.takeIf { it.first == app.key }
@@ -1910,8 +1910,8 @@ private fun AppRow(
 ) {
     val colors = MaterialTheme.colorScheme
     val iconPx = with(LocalDensity.current) { IconSize.roundToPx() }
-    val icon by produceState(cachedIcon(app), app.key) {
-        if (value == null) value = loadIcon(app, iconPx)
+    val icon by produceState(cachedIcon(app), app.iconKey) {
+        value = cachedIcon(app) ?: loadIcon(app, iconPx)
     }
     Row(
         Modifier
@@ -1957,7 +1957,7 @@ private fun FavouriteBubble(
     // Hidden (the search opened): no menu hanging in the air.
     LaunchedEffect(enabled) { if (!enabled) shortcuts = null }
     val iconPx = with(LocalDensity.current) { 40.dp.roundToPx() }
-    val icon by produceState(cachedIcon(app), app.key) { value = cachedIcon(app) ?: loadIcon(app, iconPx) }
+    val icon by produceState(cachedIcon(app), app.iconKey) { value = cachedIcon(app) ?: loadIcon(app, iconPx) }
     val colors = SearchBarDefaults.colors()
     // A plain box rather than a Surface: hidden while searching, it must not catch any touch
     // (it rides up beside the open bar). Only clickable while shown.
@@ -2625,7 +2625,7 @@ internal fun WeeklyCheckIn(
             Spacer(Modifier.height(16.dp))
             apps.forEach { item ->
                 val iconPx = with(density) { IconSize.roundToPx() }
-                val icon by produceState(cachedIcon(item.app), item.app.key) { if (value == null) value = loadIcon(item.app, iconPx) }
+                val icon by produceState(cachedIcon(item.app), item.app.iconKey) { value = cachedIcon(item.app) ?: loadIcon(item.app, iconPx) }
                 val checked = on[item.app.key] == true
                 Row(
                     Modifier

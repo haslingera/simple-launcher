@@ -65,6 +65,18 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
         flow.value = on
     }
 
+    private val _themedIcons = flag("themed_icons", true)
+    val themedIcons: StateFlow<Boolean> = _themedIcons.asStateFlow()
+    fun setThemedIcons(on: Boolean) {
+        set(_themedIcons, "themed_icons", on)
+        refreshIconStyle()
+    }
+
+    /** Applies the icon style (and the wallpaper's current colours); reloads the apps if it changed. */
+    fun refreshIconStyle() {
+        if (appRepo.setThemed(_themedIcons.value)) reloadApps()
+    }
+
     private val _showWeather = flag("show_weather", true)
     val showWeather: StateFlow<Boolean> = _showWeather.asStateFlow()
     fun setShowWeather(on: Boolean) = set(_showWeather, "show_weather", on)
@@ -266,6 +278,8 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
     /** Reads the settings again: the settings screens have their own copy of this model. */
     fun reloadSettings() {
         _showWeather.value = pausePrefs.getBoolean("show_weather", true)
+        _themedIcons.value = pausePrefs.getBoolean("themed_icons", true)
+        refreshIconStyle()
         _showScreenTime.value = pausePrefs.getBoolean("show_screen_time", true)
         _suggestPauses.value = pausePrefs.getBoolean("suggest_pauses", true)
         _weeklyCheckIn.value = pausePrefs.getBoolean("weekly_check_in", true)
@@ -349,6 +363,7 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
         if (_onboarded.value && !pausePrefs.contains("onboarded_at")) {
             pausePrefs.edit().putLong("onboarded_at", System.currentTimeMillis()).apply()
         }
+        appRepo.setThemed(_themedIcons.value)
         reloadApps()
         stopWatching = appRepo.watch { reloadApps() }
     }
