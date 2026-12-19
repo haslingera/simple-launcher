@@ -130,6 +130,28 @@ class AppRepository(private val context: Context) {
         return bitmap
     }
 
+    /**
+     * The favourite on the home screen: only the app's themed symbol, drawn white so the bubble can
+     * tint it in the search bar's icon colour. Without its own background disc it sits on the bubble
+     * itself, so the two never clash. Null when the app has no themed icon.
+     */
+    fun cachedGlyph(app: AppEntry): ImageBitmap? = icons.get("${app.iconKey}|glyph")
+
+    fun glyph(app: AppEntry, sizePx: Int): ImageBitmap? {
+        val key = "${app.iconKey}|glyph"
+        icons.get(key)?.let { return it }
+        if (Build.VERSION.SDK_INT < 33) return null
+        val bitmap = runCatching {
+            val density = context.resources.displayMetrics.densityDpi
+            val mono = (app.info.getIcon(density) as? AdaptiveIconDrawable)?.monochrome ?: return null
+            mono.mutate().setTint(android.graphics.Color.WHITE)
+            AdaptiveIconDrawable(ColorDrawable(android.graphics.Color.TRANSPARENT), mono)
+                .toBitmap(sizePx, sizePx).asImageBitmap()
+        }.getOrNull() ?: return null
+        icons.put(key, bitmap)
+        return bitmap
+    }
+
     /** The app's single-colour icon on the theme's background, or null if it has none. */
     private fun themedIcon(app: AppEntry, density: Int): Drawable? {
         if (Build.VERSION.SDK_INT < 33) return null

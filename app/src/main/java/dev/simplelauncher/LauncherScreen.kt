@@ -146,6 +146,7 @@ import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.ui.platform.LocalViewConfiguration
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
@@ -1941,12 +1942,15 @@ private fun AppRow(
 
 private val BubbleSize = 56.dp
 
+/** The themed symbol is drawn as a whole adaptive icon this size, so the symbol itself is ~26dp. */
+private val FavouriteGlyphSize = 46.dp
+
 /** The favourite app's bubble on the home screen: its icon in a circle the bar's colour. */
 @Composable
 private fun FavouriteBubble(
     app: AppEntry,
-    cachedIcon: (AppEntry) -> ImageBitmap?,
-    loadIcon: suspend (AppEntry, Int) -> ImageBitmap?,
+    cachedIcon: (AppEntry) -> FavouriteIcon?,
+    loadIcon: suspend (AppEntry, Int, Int) -> FavouriteIcon?,
     /** The same long-press menu as the app's row in the search. */
     menu: AppMenu,
     enabled: Boolean,
@@ -1957,8 +1961,10 @@ private fun FavouriteBubble(
     var shortcuts by remember { mutableStateOf<List<AppShortcut>?>(null) }
     // Hidden (the search opened): no menu hanging in the air.
     LaunchedEffect(enabled) { if (!enabled) shortcuts = null }
-    val iconPx = with(LocalDensity.current) { 40.dp.roundToPx() }
-    val icon by produceState(cachedIcon(app), app.iconKey) { value = cachedIcon(app) ?: loadIcon(app, iconPx) }
+    val density = LocalDensity.current
+    val iconPx = with(density) { 40.dp.roundToPx() }
+    val glyphPx = with(density) { FavouriteGlyphSize.roundToPx() }
+    val icon by produceState(cachedIcon(app), app.iconKey) { value = cachedIcon(app) ?: loadIcon(app, glyphPx, iconPx) }
     val colors = SearchBarDefaults.colors()
     // A plain box rather than a Surface: hidden while searching, it must not catch any touch
     // (it rides up beside the open bar). Only clickable while shown.
@@ -1980,7 +1986,19 @@ private fun FavouriteBubble(
                 },
             ),
     ) {
-        icon?.let { Image(it, contentDescription = app.label, modifier = Modifier.size(40.dp)) }
+        icon?.let {
+            if (it.glyph) {
+                // Only the symbol, in the search bar's icon colour: no second disc inside the bubble.
+                Image(
+                    it.bitmap,
+                    contentDescription = app.label,
+                    colorFilter = ColorFilter.tint(MaterialTheme.colorScheme.onSurface),
+                    modifier = Modifier.size(FavouriteGlyphSize),
+                )
+            } else {
+                Image(it.bitmap, contentDescription = app.label, modifier = Modifier.size(40.dp))
+            }
+        }
         AppMenuPopup(
             app = app,
             shortcuts = shortcuts.orEmpty(),

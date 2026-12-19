@@ -1,6 +1,7 @@
 package dev.simplelauncher
 
 import androidx.compose.ui.graphics.ImageBitmap
+import android.os.Build
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
@@ -385,10 +386,18 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
 
     fun cachedIcon(app: AppEntry) = appRepo.cachedIcon(app)
 
-    /** The favourite's icon on the home screen: themed whenever the app has a themed version. */
-    fun cachedFavouriteIcon(app: AppEntry) = appRepo.cachedIcon(app, themedAlways = true)
-    suspend fun favouriteIcon(app: AppEntry, sizePx: Int) =
-        withContext(Dispatchers.IO) { appRepo.icon(app, sizePx, themedAlways = true) }
+    /**
+     * The favourite's icon on the home screen: the bare themed symbol (glyph = true) whenever the
+     * app has one, otherwise its normal icon.
+     */
+    fun cachedFavouriteIcon(app: AppEntry): FavouriteIcon? =
+        appRepo.cachedGlyph(app)?.let { FavouriteIcon(it, glyph = true) }
+            ?: appRepo.cachedIcon(app)?.takeIf { Build.VERSION.SDK_INT < 33 }?.let { FavouriteIcon(it, glyph = false) }
+
+    suspend fun favouriteIcon(app: AppEntry, glyphPx: Int, iconPx: Int): FavouriteIcon? = withContext(Dispatchers.IO) {
+        appRepo.glyph(app, glyphPx)?.let { FavouriteIcon(it, glyph = true) }
+            ?: appRepo.icon(app, iconPx)?.let { FavouriteIcon(it, glyph = false) }
+    }
 
     suspend fun icon(app: AppEntry, sizePx: Int) = withContext(Dispatchers.IO) { appRepo.icon(app, sizePx) }
 
@@ -427,3 +436,6 @@ private const val SUGGEST_MILLIS = 45 * 60_000L
 private const val SUGGEST_DAYS = 3
 private const val DAY_MS = 24 * 60 * 60_000L
 private const val SUGGEST_SNOOZE_MS = 14 * DAY_MS
+
+/** The favourite bubble's picture; a glyph is a white symbol to tint, not a finished icon. */
+data class FavouriteIcon(val bitmap: androidx.compose.ui.graphics.ImageBitmap, val glyph: Boolean)
