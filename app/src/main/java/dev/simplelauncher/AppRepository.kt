@@ -144,9 +144,20 @@ class AppRepository(private val context: Context) {
         val bitmap = runCatching {
             val density = context.resources.displayMetrics.densityDpi
             val mono = (app.info.getIcon(density) as? AdaptiveIconDrawable)?.monochrome ?: return null
-            mono.mutate().setTint(android.graphics.Color.WHITE)
-            AdaptiveIconDrawable(ColorDrawable(android.graphics.Color.TRANSPARENT), mono)
-                .toBitmap(sizePx, sizePx).asImageBitmap()
+            // Drawn like an adaptive icon's layer: 108 units across, of which the middle 72 show.
+            val out = android.graphics.Bitmap.createBitmap(sizePx, sizePx, android.graphics.Bitmap.Config.ARGB_8888)
+            val inset = sizePx * 18 / 72
+            mono.mutate().apply {
+                setTint(android.graphics.Color.WHITE)
+                setBounds(-inset, -inset, sizePx + inset, sizePx + inset)
+                draw(android.graphics.Canvas(out))
+            }
+            // Some apps ship a "monochrome" layer that is a filled square; tinted, that would be a
+            // plain dot. Only a real symbol (mostly see-through) is used as a glyph.
+            val px = IntArray(sizePx * sizePx).also { out.getPixels(it, 0, sizePx, 0, 0, sizePx, sizePx) }
+            val covered = px.count { (it ushr 24) > 32 }.toFloat() / px.size
+            if (covered > 0.6f) return null
+            out.asImageBitmap()
         }.getOrNull() ?: return null
         icons.put(key, bitmap)
         return bitmap
